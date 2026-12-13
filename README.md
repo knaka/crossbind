@@ -36,6 +36,17 @@ The package is read from source and type-checked with `golang.org/x/tools/go/pac
 - For a caller in Rust: Rust 1.82 or later. `rustfmt` is optional. If it is on `PATH`, the binding is formatted with it. Otherwise the binding is laid out like rustfmt output, except for long lines.
 - For a caller in Lean: Lean 4 with Lake. The binding was tested with Lean v4.36.0.
 
+### Platforms
+
+crossbind is tested on Linux and macOS, where callers in Rust and in Lean are built against the C export of Go and run.
+
+On Windows, crossbind runs and generates the same code, and callers build, but they do not run correctly yet. On a GitHub Actions runner:
+
+- A caller in Rust, linked with the MSVC linker, hangs at run time.
+- A caller in Lean aborts at run time with the Go runtime's fatal error `bad g0 stack`, in `runtime.minit`.
+
+The cause has not been found yet. The tests that build and run callers are skipped on Windows.
+
 ### Install
 
 ```sh
