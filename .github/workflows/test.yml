@@ -43,27 +43,15 @@ jobs:
           version: 2026.12.6
           cache: true
 
-      # Debugging output of how mise finds elan-init, to be removed.
-      - name: Debug the environment
-        run: |
-          set +e -x
-          command -v bash
-          echo "HOME=${HOME-(unset)} USERPROFILE=${USERPROFILE-(unset)} PATHEXT=${PATHEXT-(unset)}"
-          echo "$PATH" | tr ':' '\n'
-          mise --version
-          mise ls --current
-          mise env
-          mise where http:elan
-          ls -la "$(mise where http:elan)"
-          mise which elan-init
-          mise exec -- sh -c 'echo "$PATH" | tr ":" "\n"; echo "PATHEXT=${PATHEXT-(unset)}"; command -v elan-init elan-init.exe'
-          MISE_VERBOSE=1 mise exec -- elan-init --version
-          mise exec -- elan-init.exe --version
-          true
-
       - name: Install elan and the Lean toolchain
         run: |
-          if ! test -x ~/.elan/bin/elan && ! test -x ~/.elan/bin/elan.exe
+          # elan-init installs into %USERPROFILE%\.elan on Windows, not into the home of MSYS2, which is HOME in the bash of MSYS2 that runs this.
+          elan_home="$HOME"/.elan
+          if test "$RUNNER_OS" = Windows
+          then
+            elan_home="$(cygpath "$USERPROFILE")"/.elan
+          fi
+          if ! test -x "$elan_home"/bin/elan && ! test -x "$elan_home"/bin/elan.exe
           then
             mise exec -- elan-init -y --no-modify-path --default-toolchain none
           fi

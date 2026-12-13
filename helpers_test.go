@@ -1,12 +1,14 @@
 package crossbind
 
 import (
+	"context"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
 	"testing"
+	"time"
 )
 
 // The helpers that the tests of every callee and every caller share.
@@ -54,10 +56,21 @@ func runCommand(t *testing.T, dir, name string, args ...string) {
 	}
 }
 
-// checkCaller runs the caller callerBin, which prints ok if all its checks pass.
+// callerTimeout is how long a caller may run, so that one that hangs fails its test rather than all the tests at the timeout of go test.
+const callerTimeout = time.Minute
+
+// checkCaller runs the caller callerBin, which prints ok if all its checks pass, and kills it if it runs longer than callerTimeout.
 func checkCaller(t *testing.T, callerBin string) {
 	t.Helper()
-	output, err := exec.Command(callerBin).CombinedOutput()
+	ctx, cancel := context.WithTimeout(t.Context(), callerTimeout)
+	defer (func() { cancel() })()
+	command := exec.CommandContext(ctx, callerBin)
+	// Stop waiting for the output when the caller is killed, even if a process that it started still holds the pipe.
+	command.WaitDelay = 5 * time.Second
+	output, err := command.CombinedOutput()
+	if ctx.Err() != nil {
+		t.Fatalf("%s did not finish in %v\n%s", callerBin, callerTimeout, output)
+	}
 	if err != nil || strings.TrimSpace(string(output)) != "ok" {
 		t.Fatalf("%v\n%s", err, output)
 	}
