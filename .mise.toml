@@ -11,6 +11,17 @@ idiomatic_version_file_enable_tools = [
 [deps.go]
 auto = true
 
+[env]
+MISE_BIN = "{{ mise_bin }}"
+MISE_PID = "{{ mise_pid }}"
+_.path = [
+  # "{{ config_root }}/.mise/preferred-sh",
+  # "{{ config_root }}/.mise/preferred-bash",
+  "{{ config_root }}/node_modules/.bin",
+  # The proxies of elan, such as lake(1) and lean(1), which elan-init installs into ~/.elan, shared with the other projects of the user, as are the toolchains. ./lean-toolchain pins the version of the toolchain.
+  "$HOME/.elan/bin",
+]
+
 [tasks."bootstrap:generate"]
 file = "https://raw.githubusercontent.com/knaka/src/v0.9.3/.mise/tasks/bootstrap/generate.sh"
 
@@ -22,3 +33,11 @@ includes = [
   "zip::https://github.com/knaka/src/releases/download/v0.9.5/mise-tasks-skills-bash.zip",
   "zip::https://github.com/knaka/src/releases/download/v0.9.6/mise-tasks-shpp-bash.zip",
 ]
+
+
+[tools]
+"rust" = "1.100.1"
+
+[tools."http:elan"]
+version = "4.4.0"
+url = 'https://github.com/leanprover/elan/releases/download/v4.4.0/elan-{{ arch(x64="x86_64",arm64="aarch64") }}-{{ os(macos="apple-darwin",linux="unknown-linux-gnu",windows="pc-windows-msvc") }}{{ os(macos=".tar.gz",linux=".tar.gz",windows=".zip") }}'

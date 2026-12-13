@@ -7,19 +7,65 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # go-versions/versions-manifest.json at main · actions/go-versions https://github.com/actions/go-versions/blob/main/versions-manifest.json
-        go-version: [1.24]
         platform: [ubuntu-latest, macos-latest, windows-latest]
     runs-on: ${{ matrix.platform }}
+    defaults:
+      run:
+        shell: bash
     steps:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      # actions/setup-go: Set up your GitHub Actions workflow with a specific version of Go https://github.com/actions/setup-go
-      - name: Install Go
-        uses: actions/setup-go@v6
+
+      # The toolchains that mise installs outside its own directory, which the cache of mise-action does not cover, restored before mise installs them. Rust: mise installs it with rustup, into ~/.rustup.
+      - name: Cache the Rust toolchain
+        uses: actions/cache@v4
         with:
-          go-version: ${{ matrix.go-version }}
+          path: |
+            ~/.rustup/toolchains
+            ~/.rustup/update-hashes
+          key: rustup-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mise.toml') }}
+          restore-keys: rustup-${{ runner.os }}-${{ runner.arch }}-
+      # Lean: elan-init, which mise installs, installs the proxies into ~/.elan/bin, and elan the toolchains that lean-toolchain pins into ~/.elan/toolchains.
+      - name: Cache elan and the Lean toolchain
+        uses: actions/cache@v4
+        with:
+          path: ~/.elan
+          key: elan-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('.mise.toml', '**/lean-toolchain') }}
+          restore-keys: elan-${{ runner.os }}-${{ runner.arch }}-
+
+      # jdx/mise-action: GitHub Action for mise https://github.com/jdx/mise-action
+      # Installs mise and the tools of .mise.toml, Go as go.mod pins it, and caches the directory of mise.
+      - name: Install mise and the tools
+        uses: jdx/mise-action@v3
+        with:
+          # The version that ./mise pins.
+          version: 2026.12.6
           cache: true
+
+      - name: Install elan and the Lean toolchain
+        run: |
+          if ! test -x ~/.elan/bin/elan && ! test -x ~/.elan/bin/elan.exe
+          then
+            mise exec -- elan-init -y --no-modify-path --default-toolchain none
+          fi
+          mise exec -- elan toolchain install "$(cat testdata/caller/lean/lean-toolchain)"
+
+      # The module cache and the build cache of Go, wherever the platform puts them.
+      - name: Locate the caches of Go
+        id: go-cache
+        run: |
+          echo "mod=$(mise exec -- go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+          echo "build=$(mise exec -- go env GOCACHE)" >> "$GITHUB_OUTPUT"
+          echo "version=$(mise exec -- go env GOVERSION)" >> "$GITHUB_OUTPUT"
+      - name: Cache the modules and the builds of Go
+        uses: actions/cache@v4
+        with:
+          path: |
+            ${{ steps.go-cache.outputs.mod }}
+            ${{ steps.go-cache.outputs.build }}
+          key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache.outputs.version }}-${{ hashFiles('go.sum') }}
+          restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache.outputs.version }}-
+
       - name: Run tests
-        run: go test -v -shuffle on ./...
+        run: mise exec -- go test -v -shuffle on ./...
