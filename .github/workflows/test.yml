@@ -37,7 +37,7 @@ jobs:
       # jdx/mise-action: GitHub Action for mise https://github.com/jdx/mise-action
       # Installs mise and the tools of .mise.toml, Go as go.mod pins it, and caches the directory of mise.
       - name: Install mise and the tools
-        uses: jdx/mise-action@v3
+        uses: jdx/mise-action@v5
         with:
           # The version that ./mise pins.
           version: 2026.12.6
