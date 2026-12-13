@@ -2,6 +2,7 @@ package crossbind
 
 import (
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -21,6 +22,19 @@ func TestLeanName(t *testing.T) {
 		if got := leanName(name); got != want {
 			t.Errorf("leanName(%q) = %q, want %q", name, got, want)
 		}
+	}
+}
+
+// TestLeanGlueLimitsMainStackOnlyForCalleeThatAsks checks that the C glue makes the stack of main smaller on Windows only when the callee has a limit, as a callee of Go has, and to half of it.
+func TestLeanGlueLimitsMainStackOnlyForCalleeThatAsks(t *testing.T) {
+	pkgAPI, _ := loadGoFixture(t)
+	_, glue := generateLeanBinding(pkgAPI, "Fixture")
+	if !strings.Contains(string(glue), `_putenv_s("LEAN_STACK_SIZE_KB", "32768");`) {
+		t.Errorf("the C glue for a callee of Go does not make the stack of main 32 MiB:\n%s", glue)
+	}
+	pkgAPI.windowsMaxStackSize = 0
+	if _, glue := generateLeanBinding(pkgAPI, "Fixture"); strings.Contains(string(glue), "LEAN_STACK_SIZE_KB") {
+		t.Errorf("the C glue for a callee with no limit sets LEAN_STACK_SIZE_KB:\n%s", glue)
 	}
 }
 

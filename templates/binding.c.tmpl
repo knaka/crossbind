@@ -17,6 +17,22 @@ void {{.Prefix}}_free(void *p);
 {{.}}
 {{- end}}
 
+{{- if .WindowsMainStackKB}}
+
+#ifdef _WIN32
+// Of the C runtime of Windows, which leanc links, declared here as it has no stdlib.h.
+char *getenv(const char *name);
+int _putenv_s(const char *name, const char *value);
+
+// Lean runs main on a thread of its own with a stack of 1 GiB, larger than the callee takes calls from on Windows. Before main, unless it is set, the stack of that thread is made {{.WindowsMainStackKB}} KiB with LEAN_STACK_SIZE_KB, which Lean reads when it starts main. With _putenv_s rather than SetEnvironmentVariable, as Lean reads it with getenv, which sees only the copy of the environment that the C runtime keeps. The stack of the executable, which the other threads get, is to be made small enough when it is linked.
+__attribute__((constructor)) static void crossbind_limit_lean_stack(void) {
+    if (getenv("LEAN_STACK_SIZE_KB") == NULL) {
+        _putenv_s("LEAN_STACK_SIZE_KB", "{{.WindowsMainStackKB}}");
+    }
+}
+#endif
+{{- end}}
+
 // A closure of Lean passed for a callback, with the first error that it threw, after which it is not called again.
 typedef struct {
     lean_object *closure;

@@ -4,7 +4,6 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"runtime"
 	"slices"
 	"strings"
 	"testing"
@@ -70,17 +69,8 @@ func buildGoFixtureCExport(t *testing.T, out string) *api {
 	return pkgAPI
 }
 
-// skipGoCExportOnWindows skips an end-to-end test of the C export of Go on Windows, where a caller that links it fails at run time: on GitHub Actions, the caller of Rust, linked by the linker of MSVC, hangs, and the caller of Lean aborts with the fatal error "bad g0 stack" of the Go runtime, in runtime.minit. Both are yet to be looked into.
-func skipGoCExportOnWindows(t *testing.T) {
-	t.Helper()
-	if runtime.GOOS == "windows" {
-		t.Skip("a caller of the C export of Go fails on Windows")
-	}
-}
-
 // TestGoCalleeWithRustCaller links the C export of testdata/callee/go/fixture with the caller of Rust, and runs it.
 func TestGoCalleeWithRustCaller(t *testing.T) {
-	skipGoCExportOnWindows(t)
 	rustc := lookTool(t, "rustc")
 	out := t.TempDir()
 	pkgAPI := buildGoFixtureCExport(t, out)
@@ -89,7 +79,6 @@ func TestGoCalleeWithRustCaller(t *testing.T) {
 
 // TestGoCalleeWithLeanCaller links the C export of testdata/callee/go/fixture with the caller of Lean, and runs it.
 func TestGoCalleeWithLeanCaller(t *testing.T) {
-	skipGoCExportOnWindows(t)
 	lake := lookTool(t, "lake")
 	out := t.TempDir()
 	pkgAPI := buildGoFixtureCExport(t, out)

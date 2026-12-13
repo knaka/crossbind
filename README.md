@@ -38,14 +38,20 @@ The package is read from source and type-checked with `golang.org/x/tools/go/pac
 
 ### Platforms
 
-crossbind is tested on Linux and macOS, where callers in Rust and in Lean are built against the C export of Go and run.
+crossbind is tested on Linux, macOS and Windows, where callers in Rust and in Lean are built against the C export of Go and run.
 
-On Windows, crossbind runs and generates the same code, and callers build, but they do not run correctly yet. On a GitHub Actions runner:
+On Windows, a caller needs more:
 
-- A caller in Rust, linked with the MSVC linker, hangs at run time.
-- A caller in Lean aborts at run time with the Go runtime's fatal error `bad g0 stack`, in `runtime.minit`.
+- A caller in Rust is to be built for the target `x86_64-pc-windows-gnu`, as with `rustc --target x86_64-pc-windows-gnu` or `cargo build --target x86_64-pc-windows-gnu`, which links it with the MinGW linker. cgo builds the C export with MinGW gcc, and the C export registers the start of the Go runtime in `.ctors`, which the MSVC CRT does not run: a caller linked with the MSVC linker hangs at its first call into Go.
+- A caller in Lean is to have no thread whose stack is larger than 64 MiB, which the Go runtime refuses with the fatal error `bad g0 stack`, in `runtime.minit`. leanc links an executable with a stack of 100 MiB, which the thread that starts the Go runtime gets. Link the executable with a stack of 64 MiB, in `lakefile.lean`:
 
-The cause has not been found yet. The tests that build and run callers are skipped on Windows.
+  ```lean
+  lean_exe caller where
+    -- leanc puts its own `--stack` after this one, so the size is passed to the COFF linker of lld.
+    moreLinkArgs := if Platform.isWindows then #["-Wl,-Xlink=-stack:67108864"] else #[]
+  ```
+
+  Lean also runs `main` on a thread of its own with a stack of 1 GiB. The C glue makes it 32 MiB before `main`, by setting the environment variable `LEAN_STACK_SIZE_KB` to `32768` unless it is set already, which the processes that the caller starts inherit. If you set it yourself, keep it at 32768 or less, as Lean adds a little to it.
 
 ### Install
 

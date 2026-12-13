@@ -36,7 +36,8 @@ includes = [
 
 
 [tools]
-"rust" = "1.100.1"
+# The target x86_64-pc-windows-gnu: on Windows, a caller of Rust is built for it, so that it is linked by the MinGW linker, as the C export of Go is built by cgo with MinGW gcc. The MSVC CRT does not run the initializer that the C export registers in .ctors, and the Go runtime is never started.
+"rust" = { version = "1.100.1", targets = "x86_64-pc-windows-gnu" }
 
 [tools."http:elan"]
 version = "4.4.0"

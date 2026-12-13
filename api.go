@@ -11,9 +11,11 @@ type api struct {
 	// pkgName is the name of the package.
 	pkgName string
 	// prefix is put before the name of each C function of the C export, so that the names of several packages do not clash.
-	prefix  string
-	funcs   []*function
-	handles []*handleType
+	prefix string
+	// windowsMaxStackSize is, on Windows, the largest stack in bytes that a thread may have to call the C export, as the runtime of the callee requires; no limit if 0. A caller whose runtime makes larger stacks of its own makes them smaller.
+	windowsMaxStackSize uint64
+	funcs               []*function
+	handles             []*handleType
 }
 
 // handleType is an exported struct type of the package, whose values the caller holds as handles.

@@ -2,6 +2,7 @@ package crossbind
 
 import (
 	"path/filepath"
+	"runtime"
 	"testing"
 )
 
@@ -31,6 +32,11 @@ func buildRustCaller(t *testing.T, rustc, out string, pkgAPI *api) string {
 	writeTestFile(t, filepath.Join(out, "fixture_gen.rs"), generateRustBinding(pkgAPI, "fixture"))
 	copyTestdata(t, "caller/rust", "main.rs", out)
 	callerBin := filepath.Join(out, "main"+exeSuffix())
-	runCommand(t, "", rustc, "--edition", "2021", "-L", "native="+out, "-o", callerBin, filepath.Join(out, "main.rs"))
+	args := []string{"--edition", "2021", "-L", "native=" + out, "-o", callerBin}
+	if runtime.GOOS == "windows" {
+		// The C export is built by cgo with MinGW gcc, and registers the initializer of the Go runtime in .ctors, which only the MinGW CRT runs: linked by the MSVC linker, the caller hangs at its first call into Go, waiting for the runtime to start.
+		args = append(args, "--target", "x86_64-pc-windows-gnu")
+	}
+	runCommand(t, "", rustc, append(args, filepath.Join(out, "main.rs"))...)
 	return callerBin
 }

@@ -36,6 +36,13 @@ type leanBindingFile struct {
 	Decls []leanDecl
 	// Glue is the C functions that the declarations name, with the trampolines of their callbacks.
 	Glue []leanGlueFunction
+	// WindowsMainStackKB is, on Windows, the size in KiB, as LEAN_STACK_SIZE_KB takes it, that the stack of the thread that Lean runs main on is made, for the callee to take calls from it; left as Lean makes it if 0.
+	WindowsMainStackKB uint64
+}
+
+// leanMainStackKB is the size in KiB of the stack that Lean is to make for main so that it is no larger than maxStackSize in bytes, or 0 for no limit. Lean adds a little to the size that it is given, so it is given half.
+func leanMainStackKB(maxStackSize uint64) uint64 {
+	return maxStackSize / 2 >> 10
 }
 
 // leanHandle is the Lean type of a handle type, an external object whose class the C glue registers when it is first needed.
@@ -231,7 +238,7 @@ func leanTuple(items []string) string {
 
 // generateLeanBinding writes the binding of pkgAPI in Lean, in the namespace namespace: the Lean declarations, and the C glue that they call.
 func generateLeanBinding(pkgAPI *api, namespace string) (lean, glue []byte) {
-	file := &leanBindingFile{PkgPath: pkgAPI.pkgPath, Prefix: pkgAPI.prefix, Namespace: namespace}
+	file := &leanBindingFile{PkgPath: pkgAPI.pkgPath, Prefix: pkgAPI.prefix, Namespace: namespace, WindowsMainStackKB: leanMainStackKB(pkgAPI.windowsMaxStackSize)}
 	for _, handle := range pkgAPI.handles {
 		leanHandle := leanHandle{Name: handle.name, Doc: leanDocComment(handle.doc), CPrefix: pkgAPI.prefix + "_" + handle.name, GluePrefix: pkgAPI.prefix + "_lean_" + handle.name}
 		file.CExportDecls = append(file.CExportDecls, fmt.Sprintf("void %s_free(uintptr_t recv);", leanHandle.CPrefix))

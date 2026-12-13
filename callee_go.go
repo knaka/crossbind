@@ -30,7 +30,8 @@ func load(pattern, prefix string, warn func(format string, args ...any)) (*api, 
 	if prefix == "" {
 		prefix = pkg.Name
 	}
-	pkgAPI := &api{pkgPath: pkg.PkgPath, pkgName: pkg.Name, prefix: prefix}
+	// On Windows, the Go runtime refuses a thread whose stack is larger than 64 MiB, on its first call into Go, with the fatal error "bad g0 stack", in runtime.minit.
+	pkgAPI := &api{pkgPath: pkg.PkgPath, pkgName: pkg.Name, prefix: prefix, windowsMaxStackSize: 64 << 20}
 	docs := collectDocs(pkg)
 	// The scope of the package, which holds the objects declared at its top level.
 	scope := pkg.Types.Scope()
