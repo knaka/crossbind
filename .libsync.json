@@ -1,0 +1,25 @@
+{
+  "libraries": [
+    {
+      "name": "lib-sh",
+      "repo": "git@github.com:knaka/src.git",
+      "paths": [
+        ".lib/utils.sh",
+        ".lib/ip.sh",
+        ".lib/cui.sh",
+        ".lib/worker.sh",
+        ".lib/build.sh",
+        ".claude/skills/mise",
+        ".claude/skills/shell-script-conventions",
+        "task",
+        "task.cmd",
+        ".gitattributes",
+        "/// SENTINEL ///"
+      ],
+      "dest": ".",
+      "branch": "main",
+      "commit": "a93e14f0a5fef27eab138731d0e1eac8462dc359",
+      "fetched_at": "2026-12-13T16:16:45+09:00"
+    }
+  ]
+}

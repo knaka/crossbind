@@ -1,0 +1,19 @@
+* text=auto eol=lf
+*.cmd text eol=crlf
+*.bat text eol=crlf
+*.ahk text eol=crlf
+*.ps1 eol=lf
+*.gif binary
+*.jpeg binary
+*.png binary
+*.gz binary
+*.jar binary
+
+.lib/** linguist-vendored
+.mise/** linguist-vendored
+mise linguist-vendored
+mise.cmd linguist-vendored
+task linguist-vendored
+task.cmd linguist-vendored
+mise.toml linguist-vendored
+.mise-* linguist-vendored

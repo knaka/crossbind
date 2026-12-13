@@ -1,0 +1,149 @@
+#!/usr/bin/env sh
+
+cd "${0%[/\\]*}" 2>/dev/null || cd .; APPDIR="$PWD"; cd "$OLDPWD" || exit
+readonly APPDIR
+
+resolve_file() {
+  test "${file+set}" = set || return 1
+  local cand
+  for cand in \
+    "$APPDIR"/"$file" \
+    "$APPDIR"/mise/"$file" \
+    "$APPDIR"/mise/conf.d/"$file" \
+    "$APPDIR"/.mise/"$file" \
+    "$APPDIR"/.mise/conf.d/"$file" \
+    "$APPDIR"/.config/"$file" \
+    "$APPDIR"/.config/mise/"$file" \
+    "$APPDIR"/.config/mise/conf.d/"$file"
+  do
+    test -r "$cand" && file="$cand" && break
+  done
+}
+
+help() { cat <<EOF
+Usage: task [--env=MISE_ENV] [--env="ENV_VAR=VAL"] <task> [args...]
+
+EOF
+}
+
+strgsub_93d9cfe() {
+  local result=
+  local s="$1"
+  local from="$2"
+  test -z "$from" && result_db1c0eb="$s" && return
+  local to="$3"
+  while test -n "$s"
+  do
+    local left="${s%%"$from"*}"
+    test "$left" = "$s" && result="$result$s" && break
+    result="$result$left$to"
+    s="${s#*"$from"}"
+  done
+  # shellcheck disable=SC2034
+  result_db1c0eb="$result"
+}
+
+strgsub() {
+  local var_name_d99288a=
+  test "${1-}" = "-v" && var_name_d99288a="$2" && shift 2
+  strgsub_93d9cfe "$@"
+  eval "$var_name_d99288a=\$result_db1c0eb"
+}
+
+task() {
+  local show_help=false
+  OPTIND=1; while getopts _-:E: OPT
+  do
+    test "$OPT" = - && OPT="${OPTARG%%=*}" && OPTARG="${OPTARG#"$OPT"=}"
+    case "$OPT" in
+      (h|help) show_help=true;;
+      (E|env)
+        case "$OPTARG" in
+          (*=*)
+            local var_name="${OPTARG%%=*}"
+            # shellcheck disable=SC2034
+            local var_val="${OPTARG#*=}"
+            eval "export $var_name=\$var_val"
+            ;;
+          (*)
+            export MISE_ENV="$OPTARG"
+            ;;
+        esac
+        ;;
+      (?) exit 1;;
+      (*) echo "$0: illegal option -- $OPT" >&2; exit 1;;
+    esac
+  done
+  shift $((OPTIND-1))
+
+  if test $# = 0 || "$show_help"
+  then
+    help
+    "$APPDIR"/mise tasks --all
+    "$show_help" && return 0
+    return 1
+  fi
+  case "$1" in
+    (*.sh:*|*.bash:*)
+      # "file_name:function_name"
+      local file_func="$1"
+      shift
+      local file
+      file="${file_func%:*}"
+      case "$file" in
+        (*/*) ;;
+        (*) test -r "$file" || resolve_file;;
+      esac
+      local dir
+      dir="$(dirname "$file")"
+      local func
+      func="${file_func##*:}"
+      case "$file" in
+        (*.bash)
+          # The file, the function and its arguments go in as arguments, not into the command string, so that they need no quoting. `./` keeps `source` from searching $PATH for a name without a slash.
+          # shellcheck disable=SC2016
+          bash -c 'file="$1"; func="$2"; shift 2; case "$file" in (*/*) ;; (*) file=./"$file";; esac; source "$file"; "$func" "$@"' bash "$file" "$func" "$@"
+          ;;
+        (*)
+          # Tell the sourced file where it is, as $0 here is this script. Its shpp header saves and restores the working directory itself.
+          set -- _SCRDIR "$dir" "$@"
+          # shellcheck disable=SC1090
+          case "$file" in
+            (/*|[A-Za-z]:*) . "$file";;
+            # Not `. "$file"`, which would search $PATH for a name without a slash.
+            (*) . ./"$file";;
+          esac
+          shift 2
+          "$func" "$@"
+          ;;
+      esac
+      ;;
+    (*/*.sh|*/*.bash)
+      # "file_name"
+      local file="$1"
+      case "$file" in
+        (*/*) ;;
+        (*) test -r "$file" || resolve_file;;
+      esac
+      case "$file" in
+        (*.bash)
+          bash "$@"
+          ;;
+        (*)
+          sh "$@"
+          ;;
+      esac
+      ;;
+    (*)
+      local task="$1"
+      shift
+      task="${task#task_}"
+      strgsub -v task "$task" __ :
+      set -- run "$task" -- "$@"
+      exec "$APPDIR"/mise "$@"
+      ;;
+  esac
+}
+
+set -o nounset -o errexit
+task "$@"

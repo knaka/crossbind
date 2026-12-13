@@ -1,0 +1,24 @@
+include = [
+  "git::https://github.com/knaka/src.git//.mise/conf.d/msys2.toml?ref=v0.9.4",
+]
+
+[settings]
+experimental = true
+idiomatic_version_file_enable_tools = [
+  'go'
+]
+
+[deps.go]
+auto = true
+
+[tasks."bootstrap:generate"]
+file = "https://raw.githubusercontent.com/knaka/src/v0.9.3/.mise/tasks/bootstrap/generate.sh"
+
+[tasks."funcs:bind"]
+file = "https://raw.githubusercontent.com/knaka/src/v0.9.8/.mise/tasks/funcs/bind.sh"
+
+[task_config]
+includes = [
+  "zip::https://github.com/knaka/src/releases/download/v0.9.5/mise-tasks-skills-bash.zip",
+  "zip::https://github.com/knaka/src/releases/download/v0.9.6/mise-tasks-shpp-bash.zip",
+]
