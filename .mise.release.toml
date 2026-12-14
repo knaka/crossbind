@@ -1,0 +1,4 @@
+# Read on top of .mise.toml when MISE_ENV is "release", as in the release workflow (.github/workflows/release.yml), which builds the command with Go alone and builds no caller of Rust or Lean. Leaving their toolchains out spares the runner from downloading and caching them for nothing.
+
+[settings]
+disable_tools = ["rust", "http:elan"]

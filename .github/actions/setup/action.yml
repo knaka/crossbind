@@ -1,0 +1,51 @@
+name: Set up the toolchains
+description: Prepares mise, which ./mise runs, to install the tools of .mise.toml, and restores and saves the caches of the toolchains and of Go. Which tools mise installs is up to the profile of MISE_ENV that the workflow sets. The repository must be checked out before.
+runs:
+  using: composite
+  steps:
+    # The environment of mise for the later steps. No step installs the tools by itself: the first ./mise exec, which locates the caches of Go below, installs those of .mise.toml that are missing, Go as go.mod pins it, but those that the profile of MISE_ENV that the workflow sets, such as .mise.release.toml, leaves out.
+    - name: Configure mise
+      shell: bash
+      run: |
+        # The configuration of the repository is trusted without a prompt.
+        echo "MISE_TRUSTED_CONFIG_PATHS=$GITHUB_WORKSPACE" >> "$GITHUB_ENV"
+
+    # The mise binary that ./mise downloads into ~/.cache/mise, as the version that it pins, which the hash of ./mise stands for in the key, names it.
+    - name: Cache the mise binary
+      uses: actions/cache@v4
+      with:
+        path: ~/.cache/mise/mise-*
+        key: mise-bin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise') }}
+
+    # The tools that mise installs, in one cache, as installing one of them puts files elsewhere too, and the cache of either part alone would leave mise taking the tool for installed without the rest:
+    # - The data directory of mise, by default, Go included.
+    # - Rust: mise installs it with rustup, which puts the proxies, such as cargo(1), into ~/.cargo/bin, and the toolchains into ~/.rustup.
+    # - Lean: the postinstall of http:elan in .mise.toml runs elan-init, which installs elan and its proxies into ~/.elan/bin, and elan the toolchains that lean-toolchain pins into ~/.elan/toolchains, saved at the end of the job once the tests have installed them.
+    # A path that the profile leaves empty is skipped. A job that leaves some tools out keeps a cache of its own, as the key names its profile of MISE_ENV, so that it neither restores nor saves the whole set.
+    - name: Cache the tools that mise installs
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ runner.os == 'Windows' && '~/AppData/Local/mise' || '~/.local/share/mise' }}
+          ~/.cargo/bin
+          ~/.rustup
+          ~/.elan
+        key: mise-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.MISE_ENV || 'default' }}-${{ hashFiles('mise', '.mise.toml', '.mise.*.toml', 'go.mod', '**/lean-toolchain') }}
+        restore-keys: mise-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.MISE_ENV || 'default' }}-
+
+    # The module cache and the build cache of Go, wherever the platform puts them.
+    - name: Locate the caches of Go
+      id: go-cache
+      shell: bash
+      run: |
+        echo "mod=$(./mise exec -- go env GOMODCACHE)" >> "$GITHUB_OUTPUT"
+        echo "build=$(./mise exec -- go env GOCACHE)" >> "$GITHUB_OUTPUT"
+        echo "version=$(./mise exec -- go env GOVERSION)" >> "$GITHUB_OUTPUT"
+    - name: Cache the modules and the builds of Go
+      uses: actions/cache@v4
+      with:
+        path: |
+          ${{ steps.go-cache.outputs.mod }}
+          ${{ steps.go-cache.outputs.build }}
+        key: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache.outputs.version }}-${{ hashFiles('go.sum') }}
+        restore-keys: go-${{ runner.os }}-${{ runner.arch }}-${{ steps.go-cache.outputs.version }}-

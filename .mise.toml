@@ -14,11 +14,14 @@ auto = true
 [env]
 MISE_BIN = "{{ mise_bin }}"
 MISE_PID = "{{ mise_pid }}"
+
+# elan's default home, shared by all projects, which holds elan and its Lean toolchains.
+ELAN_HOME = "$HOME/.elan"
+# To install elan and its Lean toolchains per project instead:
+# ELAN_HOME = "{{ config_root }}/.elan"
+
 _.path = [
-  # "{{ config_root }}/.mise/preferred-sh",
-  # "{{ config_root }}/.mise/preferred-bash",
-  "{{ config_root }}/node_modules/.bin",
-  "$HOME/.elan/bin",
+  "$ELAN_HOME/bin",
 ]
 
 [tasks."bootstrap:generate"]
@@ -36,8 +39,10 @@ includes = [
 
 [tools]
 # The target x86_64-pc-windows-gnu: on Windows, a caller of Rust is built for it, so that it is linked by the MinGW linker, as the C export of Go is built by cgo with MinGW gcc. The MSVC CRT does not run the initializer that the C export registers in .ctors, and the Go runtime is never started.
-"rust" = { version = "1.100.1", targets = "x86_64-pc-windows-gnu" }
+"rust" = { version = "1.100.1", targets = '{{ os(windows="x86_64-pc-windows-gnu", macos="", linux="") }}' }
 
 [tools."http:elan"]
 version = "4.4.0"
 url = 'https://github.com/leanprover/elan/releases/download/v4.4.0/elan-{{ arch(x64="x86_64",arm64="aarch64") }}-{{ os(macos="apple-darwin",linux="unknown-linux-gnu",windows="pc-windows-msvc") }}{{ os(macos=".tar.gz",linux=".tar.gz",windows=".zip") }}'
+# The package holds elan-init alone, which installs elan and its proxies, such as lake(1) and lean(1), into $HOME/.elan/bin, on PATH above. No toolchain by default: elan installs the one that lean-toolchain pins when lake or lean first runs.
+postinstall = "elan-init -y --no-modify-path --default-toolchain none"

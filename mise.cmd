@@ -2,7 +2,7 @@
 @REM — Home | mise-en-place https://mise.jdx.dev/
 
 @REM Releases · jdx/mise https://github.com/jdx/mise/releases
-@set ver=2026.12.6
+@set ver=2026.12.7
 
 @echo off
 setlocal enabledelayedexpansion

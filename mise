@@ -5,12 +5,12 @@ set -- _83da9bf "$@"; eval "shift; \${$1-false} || ! $1=true" && return || :
 # — Home | mise-en-place https://mise.jdx.dev/
 
 # Mise - Home | mise-en-place https://mise.jdx.dev/
-mise_ver_e8ccfbb=2026.12.6
+mise_ver_e8ccfbb=2026.12.7
 
 should_exec_9bf84a8=false
 
 mise() {
-  local os
+  local os=
   local exe_ext=
   if test -d \\
   then
@@ -19,13 +19,20 @@ mise() {
   elif test -r /System/Library/CoreServices/SystemVersion.plist
   then
     os=macos
-  elif test -d /proc -a -d /sys/kernel
-  then
-    os=linux
   else
+    local line=
+    # A failure to read leaves the line empty, which is reported below.
+    read -r line 2>/dev/null </proc/version || :
+    case "$line" in
+      ("Linux version "*) os=linux;;
+    esac
+  fi
+  if test -z "$os"
+  then
+    echo Failed to detect OS. >&2
     return 1
   fi
-  local cache_dir_path="${XDG_CACHE_HOME-$HOME/.cache}"/mise
+  local cache_dir_path="$HOME"/.cache/mise
   local cmd_base="mise-$mise_ver_e8ccfbb$exe_ext"
   local cmd_path="$cache_dir_path/$cmd_base"
   if ! command -v "$cmd_path" >/dev/null 2>&1

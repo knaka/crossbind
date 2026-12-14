@@ -5,6 +5,10 @@ on:
     tags:
       - "v*"
 
+env:
+  # Read .mise.release.toml, which leaves out the toolchains of Rust and Lean, as the release builds no caller.
+  MISE_ENV: release
+
 jobs:
   release:
     runs-on: ubuntu-latest
@@ -17,16 +21,15 @@ jobs:
       - uses: actions/checkout@v6
         with:
           fetch-depth: 0
-      # actions/setup-go: Set up your GitHub Actions workflow with a specific version of Go https://github.com/actions/setup-go
-      - uses: actions/setup-go@v5
-        with:
-          go-version-file: go.mod
-          cache: true
-      - uses: goreleaser/goreleaser-action@v6
-        with:
-          args: release --clean
+      # Prepares mise and restores the caches, shared with the other workflows. Through MISE_ENV above, mise installs Go alone.
+      - name: Set up the toolchains
+        uses: ./.github/actions/setup
+      # GoReleaser https://goreleaser.com/ — run through mise, which puts Go on PATH for it, as goreleaser runs go. The major version is pinned here, not in .mise.toml, so that the other workflows do not install it.
+      - name: Release
+        shell: bash
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: ./mise exec goreleaser@2 -- goreleaser release --clean
       - uses: jdx/packslip@v1
         with:
           artifacts: dist/*.tar.gz dist/*.zip
