@@ -28,7 +28,7 @@ runs:
 
     # One cache for what mise installs, as some tools put their toolchains outside the directory of mise, and a cache of either part alone would leave mise taking a tool for installed without the rest. The dependencies that share those directories are here too. Paths and files that a project lacks are skipped.
     # The key: the period, the versions of the tools, and the files that pin the versions of the other toolchains and of the dependencies. restore-keys names the period alone, so that any change within a period fetches only what changed, keeping the old versions beside the new ones, and a new period starts from nothing, so that the old ones pile up for two months at most.
-    - name: Cache the toolchains that mise installs, and the dependencies of Rust and Lean
+    - name: Cache the tools that mise installs and the dependencies that share their directories
       uses: actions/cache@v6
       with:
         path: |
