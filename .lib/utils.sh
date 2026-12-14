@@ -491,7 +491,7 @@ has_external_command() {
   # test -x "$(command -v "$1" 2>/dev/null)"
   # command which "$1" >/dev/null # `command` does not ignore builtins
   # env which "$1" >/dev/null
-  which "$1" >/dev/null
+  which "$1" >/dev/null 2>&1
 }
 
 # Assign stdin input stream to variable, preserving whether the input ends with
