@@ -17,17 +17,16 @@ runs:
         path: ~/.cache/mise/mise-*
         key: mise-bin-${{ runner.os }}-${{ runner.arch }}-${{ hashFiles('mise') }}
 
-    # The parts of the keys below: the period of two months, in UTC, and the versions that mise resolves for its tools, which mise current gives without installing anything. Neither MISE_ nor GO, so that neither mise nor Go reads them.
+    # The parts of the keys below: the period of days, and the versions that mise resolves for its tools, which mise current gives without installing anything. Neither MISE_ nor GO, so that neither mise nor Go reads them.
     - name: Resolve the period and the versions of the tools
       shell: bash
       run: |
-        # Two months, named by the first of them, as 2026-11 for November and December. 10# reads "08" and "09" as decimal.
-        month="$(date -u +%m)"
-        echo "CACHE_PERIOD=$(date -u +%Y)-$(printf %02d $(( (10#$month - 1) / 2 * 2 + 1 )))" >> "$GITHUB_ENV"
+        # Periods of 30 days, numbered from the Unix epoch, as 693 for the one from 2026-12-03.
+        echo "CACHE_PERIOD=$(( $(date +%s) / (60 * 60 * 24 * 30) ))" >> "$GITHUB_ENV"
         echo "PINNED_TOOL_VERSIONS=$(./mise current | tr ' :' '@_' | paste -sd- -)" >> "$GITHUB_ENV"
 
     # One cache for what mise installs, as some tools put their toolchains outside the directory of mise, and a cache of either part alone would leave mise taking a tool for installed without the rest. The dependencies that share those directories are here too. Paths and files that a project lacks are skipped.
-    # The key: the period, the versions of the tools, and the files that pin the versions of the other toolchains and of the dependencies. restore-keys names the period alone, so that any change within a period fetches only what changed, keeping the old versions beside the new ones, and a new period starts from nothing, so that the old ones pile up for two months at most.
+    # The key: the period, the versions of the tools, and the files that pin the versions of the other toolchains and of the dependencies. restore-keys names the period alone, so that any change within a period fetches only what changed, keeping the old versions beside the new ones, and a new period starts from nothing, so that the old ones pile up for one period at most.
     - name: Cache the tools that mise installs and the dependencies that share their directories
       uses: actions/cache@v6
       with:
@@ -48,7 +47,7 @@ runs:
           ) }}
         restore-keys: mise-tools-${{ runner.os }}-${{ runner.arch }}-${{ env.CACHE_PERIOD }}-
 
-    # The modules and the build cache of Go, apart from the cache above, as they have directories of their own. The key and restore-keys name the period, as the cache above, so that the old modules and builds pile up for two months at most. Restored before any ./mise exec, which downloads the modules (deps.go in .mise.toml) into files that a restore cannot write over.
+    # The modules and the build cache of Go, apart from the cache above, as they have directories of their own. The key and restore-keys name the period, as the cache above, so that the old modules and builds pile up for one period at most. Restored before any ./mise exec, which downloads the modules (deps.go in .mise.toml) into files that a restore cannot write over.
     - name: Cache the dependencies of Go
       if: hashFiles('**/go.mod') != ''
       uses: actions/cache@v6
