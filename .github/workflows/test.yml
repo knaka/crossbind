@@ -22,6 +22,7 @@ jobs:
           fetch-depth: 0
 
       # Installs the toolchains and restores their caches, shared with the other workflows.
+      # [Creating a composite action - GitHub Docs](https://docs.github.com/en/actions/tutorials/create-actions/create-a-composite-action)
       - name: Set up the toolchains
         uses: ./.github/actions/setup
 
