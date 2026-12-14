@@ -1,5 +1,5 @@
 include = [
-  "git::https://github.com/knaka/src.git//.mise/conf.d/msys2.toml?ref=v0.9.4",
+  "git::https://github.com/knaka/src.git//.mise/conf.d/msys2.toml?ref=v0.9.18",
 ]
 
 [settings]
@@ -18,8 +18,7 @@ _.path = [
   # "{{ config_root }}/.mise/preferred-sh",
   # "{{ config_root }}/.mise/preferred-bash",
   "{{ config_root }}/node_modules/.bin",
-  # The proxies of elan, such as lake(1) and lean(1), which elan-init installs into ~/.elan, shared with the other projects of the user, as are the toolchains. ./lean-toolchain pins the version of the toolchain. The home directory is %USERPROFILE% on Windows, where HOME is either not set, and "$HOME" would be left as it is, as a relative path, or set by MSYS2 to a home of its own, where elan-init does not install.
-  "{% if os() == \"windows\" %}{{ env.USERPROFILE }}{% else %}{{ env.HOME }}{% endif %}/.elan/bin",
+  "$HOME/.elan/bin",
 ]
 
 [tasks."bootstrap:generate"]
@@ -32,8 +31,8 @@ file = "https://raw.githubusercontent.com/knaka/src/v0.9.8/.mise/tasks/funcs/bin
 includes = [
   "zip::https://github.com/knaka/src/releases/download/v0.9.5/mise-tasks-skills-bash.zip",
   "zip::https://github.com/knaka/src/releases/download/v0.9.6/mise-tasks-shpp-bash.zip",
+  "zip::https://github.com/knaka/src/releases/download/v0.9.18/mise-tasks-libsync-sh.zip",
 ]
-
 
 [tools]
 # The target x86_64-pc-windows-gnu: on Windows, a caller of Rust is built for it, so that it is linked by the MinGW linker, as the C export of Go is built by cgo with MinGW gcc. The MSVC CRT does not run the initializer that the C export registers in .ctors, and the Go runtime is never started.
