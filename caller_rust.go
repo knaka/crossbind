@@ -95,51 +95,51 @@ func rustName(name string) string {
 }
 
 // ffiParams is the parameters of the extern declaration for an argument of the type argType, named name, as goParams has them. callbackFFIType is the type of the C function of a callback.
-func ffiParams(argType valueType, name, callbackFFIType string) []string {
-	switch argType.kind {
-	case kindString:
+func ffiParams(argType describedType, name, callbackFFIType string) []string {
+	switch argType.Kind {
+	case describedString:
 		return []string{name + ": *const c_char", name + "_len: usize"}
-	case kindBytes:
+	case describedBytes:
 		return []string{name + ": *const c_void", name + "_len: usize"}
-	case kindHandle:
+	case describedHandleOf:
 		return []string{name + ": usize"}
-	case kindCallback:
+	case describedCallback:
 		return []string{name + ": " + callbackFFIType, name + "_data: *mut c_void"}
 	default:
-		return []string{name + ": " + argType.scalar.rustType}
+		return []string{name + ": " + argType.Scalar}
 	}
 }
 
 // ffiOutParams is the parameters of the extern declaration that take a result of the type resultType, as goOutParams has them.
-func ffiOutParams(resultType valueType, name string) []string {
-	switch resultType.kind {
-	case kindString:
+func ffiOutParams(resultType describedType, name string) []string {
+	switch resultType.Kind {
+	case describedString:
 		return []string{name + ": *mut *mut c_char", name + "_len: *mut usize"}
-	case kindBytes:
+	case describedBytes:
 		return []string{name + ": *mut *mut c_void", name + "_len: *mut usize"}
-	case kindHandle:
+	case describedHandleOf:
 		return []string{name + ": *mut usize"}
 	default:
-		return []string{name + ": *mut " + resultType.scalar.rustType}
+		return []string{name + ": *mut " + resultType.Scalar}
 	}
 }
 
 // callbackFFIParams is the parameters of a callback for a value of the type callbackParamType, as callbackCParams has them.
-func callbackFFIParams(callbackParamType valueType, name string) []string {
-	switch callbackParamType.kind {
-	case kindString:
+func callbackFFIParams(callbackParamType describedType, name string) []string {
+	switch callbackParamType.Kind {
+	case describedString:
 		return []string{name + ": *const c_char", name + "_len: usize"}
-	case kindBytes:
+	case describedBytes:
 		return []string{name + ": *const c_void", name + "_len: usize"}
 	default:
-		return []string{name + ": " + callbackParamType.scalar.rustType}
+		return []string{name + ": " + callbackParamType.Scalar}
 	}
 }
 
 // callbackFFIType is the type of the C function for a callback of the type callbackType, which gets the data of the callback first.
-func callbackFFIType(callbackType valueType) string {
+func callbackFFIType(callbackType describedType) string {
 	paramTypes := []string{"*mut c_void"}
-	for i, callbackParamType := range callbackType.callbackParams {
+	for i, callbackParamType := range callbackType.Params {
 		for _, ffiParam := range callbackFFIParams(callbackParamType, fmt.Sprintf("x%d", i)) {
 			// The type of the parameter, after its name, such as usize in x0_len: usize.
 			paramTypes = append(paramTypes, ffiParam[strings.Index(ffiParam, ": ")+2:])
@@ -149,46 +149,46 @@ func callbackFFIType(callbackType valueType) string {
 }
 
 // rustArgType is the type of a parameter of the binding, and of an argument of a closure for a callback, for a value of the type argType. The binding borrows what it passes.
-func rustArgType(argType valueType) string {
-	switch argType.kind {
-	case kindString:
+func rustArgType(argType describedType) string {
+	switch argType.Kind {
+	case describedString:
 		return "&str"
-	case kindBytes:
+	case describedBytes:
 		return "&[u8]"
-	case kindHandle:
-		return "&" + argType.handle.name
+	case describedHandleOf:
+		return "&" + argType.Handle
 	default:
-		return argType.scalar.rustType
+		return argType.Scalar
 	}
 }
 
 // rustResultType is the type of a result of the binding, for a value of the type resultType. The binding owns what it returns.
-func rustResultType(resultType valueType) string {
-	switch resultType.kind {
-	case kindString:
+func rustResultType(resultType describedType) string {
+	switch resultType.Kind {
+	case describedString:
 		return "String"
-	case kindBytes:
+	case describedBytes:
 		return "Vec<u8>"
-	case kindHandle:
-		return resultType.handle.name
+	case describedHandleOf:
+		return resultType.Handle
 	default:
-		return resultType.scalar.rustType
+		return resultType.Scalar
 	}
 }
 
-// generateRustBinding writes the binding of pkgAPI in Rust, which links in the static library lib<link>.a.
-func generateRustBinding(pkgAPI *api, link string) []byte {
-	file := &bindingFile{PkgPath: pkgAPI.pkgPath, Prefix: pkgAPI.prefix, Link: link}
-	for _, boundFunc := range pkgAPI.funcs {
-		file.Funcs = append(file.Funcs, file.function(boundFunc))
+// generateRustBinding writes the binding in Rust of the callee that description describes, which links in the static library lib<link>.a.
+func generateRustBinding(description *calleeDescription, link string) []byte {
+	file := &bindingFile{PkgPath: description.Callee.Package, Prefix: description.Prefix, Link: link}
+	for _, boundFunc := range description.Funcs {
+		file.Funcs = append(file.Funcs, file.function(boundFunc, false))
 	}
-	for _, handle := range pkgAPI.handles {
-		rustHandle := bindingHandle{Name: handle.name, Doc: handle.doc, CPrefix: pkgAPI.prefix + "_" + handle.name}
-		for _, boundField := range handle.fields {
-			rustHandle.Methods = append(rustHandle.Methods, file.field(&rustHandle, boundField))
+	for _, handle := range description.Handles {
+		rustHandle := bindingHandle{Name: handle.Name, Doc: handle.Doc, CPrefix: handle.CName}
+		for _, boundField := range handle.Fields {
+			rustHandle.Methods = append(rustHandle.Methods, file.field(boundField))
 		}
-		for _, method := range handle.methods {
-			rustHandle.Methods = append(rustHandle.Methods, file.function(method))
+		for _, method := range handle.Methods {
+			rustHandle.Methods = append(rustHandle.Methods, file.function(method, true))
 		}
 		file.FFI = append(file.FFI, fmt.Sprintf("pub fn %s_free(recv: usize);", rustHandle.CPrefix))
 		file.Handles = append(file.Handles, rustHandle)
@@ -201,43 +201,43 @@ func generateRustBinding(pkgAPI *api, link string) []byte {
 	return append(bytes.TrimRight(out.Bytes(), "\n"), '\n')
 }
 
-// function is the Rust function that calls the C function of boundFunc, and declares that C function in FFI.
-func (file *bindingFile) function(boundFunc *function) bindingFunction {
-	cName := boundFunc.cName(file.Prefix)
-	rustFunc := bindingFunction{Doc: boundFunc.doc, Name: rustName(boundFunc.name), ReturnsError: boundFunc.returnsError}
+// function is the Rust function that calls the C function of boundFunc, a method of a handle type if isMethod, and declares that C function in FFI.
+func (file *bindingFile) function(boundFunc describedFunction, isMethod bool) bindingFunction {
+	cName := boundFunc.CName
+	rustFunc := bindingFunction{Doc: boundFunc.Doc, Name: rustName(boundFunc.Name), ReturnsError: boundFunc.ReturnsError}
 	if rustFunc.Doc == "" {
-		rustFunc.Doc = "Call " + boundFunc.name + "."
+		rustFunc.Doc = "Call " + boundFunc.Name + "."
 	}
 	var ffiParamList, generics, args []string
-	if boundFunc.receiver != nil {
+	if isMethod {
 		ffiParamList = append(ffiParamList, "recv: usize")
 		rustFunc.Params = append(rustFunc.Params, "&self")
 		args = append(args, "self.handle")
 	}
-	for i, boundParam := range boundFunc.params {
-		name := rustName(boundParam.name)
-		ffiParamList = append(ffiParamList, ffiParams(boundParam.valueType, "arg_"+boundParam.name, callbackFFIType(boundParam.valueType))...)
-		switch boundParam.valueType.kind {
-		case kindString, kindBytes:
-			rustFunc.Params = append(rustFunc.Params, name+": "+rustArgType(boundParam.valueType))
+	for i, boundParam := range boundFunc.Params {
+		name := rustName(boundParam.Name)
+		ffiParamList = append(ffiParamList, ffiParams(boundParam.Type, "arg_"+boundParam.Name, callbackFFIType(boundParam.Type))...)
+		switch boundParam.Type.Kind {
+		case describedString, describedBytes:
+			rustFunc.Params = append(rustFunc.Params, name+": "+rustArgType(boundParam.Type))
 			args = append(args, name+".as_ptr().cast()", name+".len()")
-		case kindHandle:
-			rustFunc.Params = append(rustFunc.Params, name+": "+rustArgType(boundParam.valueType))
+		case describedHandleOf:
+			rustFunc.Params = append(rustFunc.Params, name+": "+rustArgType(boundParam.Type))
 			args = append(args, name+".handle")
-		case kindCallback:
+		case describedCallback:
 			// The closure is taken as a type parameter, so that its trampoline knows its type, and lent to the call through a pointer.
 			typeParam := fmt.Sprintf("F%d", i)
 			var closureArgTypes []string
-			for _, callbackParamType := range boundParam.valueType.callbackParams {
+			for _, callbackParamType := range boundParam.Type.Params {
 				closureArgTypes = append(closureArgTypes, rustArgType(callbackParamType))
 			}
 			generics = append(generics, fmt.Sprintf("%s: FnMut(%s)", typeParam, strings.Join(closureArgTypes, ", ")))
 			rustFunc.Params = append(rustFunc.Params, "mut "+name+": "+typeParam)
-			rustTrampoline := trampoline(boundParam.valueType, "trampoline_"+strings.TrimPrefix(name, "r#"))
+			rustTrampoline := trampoline(boundParam.Type, "trampoline_"+strings.TrimPrefix(name, "r#"))
 			rustFunc.Trampolines = append(rustFunc.Trampolines, rustTrampoline)
 			args = append(args, rustTrampoline.Name+"::<"+typeParam+">", "(&raw mut "+name+").cast()")
 		default:
-			rustFunc.Params = append(rustFunc.Params, name+": "+rustArgType(boundParam.valueType))
+			rustFunc.Params = append(rustFunc.Params, name+": "+rustArgType(boundParam.Type))
 			args = append(args, name)
 		}
 	}
@@ -245,7 +245,7 @@ func (file *bindingFile) function(boundFunc *function) bindingFunction {
 		rustFunc.Generics = "<" + strings.Join(generics, ", ") + ">"
 	}
 	var resultTypes, resultValues []string
-	for i, resultType := range boundFunc.results {
+	for i, resultType := range boundFunc.Results {
 		outName := fmt.Sprintf("out%d", i)
 		ffiParamList = append(ffiParamList, ffiOutParams(resultType, outName)...)
 		resultTypes = append(resultTypes, rustResultType(resultType))
@@ -258,7 +258,7 @@ func (file *bindingFile) function(boundFunc *function) bindingFunction {
 	rustFunc.Value = rustTuple(resultValues)
 	rustFunc.Call = fmt.Sprintf("ffi::%s(%s)", cName, strings.Join(args, ", "))
 	ffiDecl := fmt.Sprintf("pub fn %s(%s)", cName, strings.Join(ffiParamList, ", "))
-	if boundFunc.returnsError {
+	if boundFunc.ReturnsError {
 		ffiDecl += " -> *mut c_char"
 		if rustFunc.ReturnType == "" {
 			rustFunc.ReturnType = "Result<(), Error>"
@@ -271,22 +271,22 @@ func (file *bindingFile) function(boundFunc *function) bindingFunction {
 }
 
 // rustOut is how the binding takes a result of the type resultType from the C function through the out parameters name: the statements that declare the variables, the arguments that point to them, and the expression of the result.
-func rustOut(resultType valueType, name string) (locals, args []string, value string) {
-	switch resultType.kind {
-	case kindString:
+func rustOut(resultType describedType, name string) (locals, args []string, value string) {
+	switch resultType.Kind {
+	case describedString:
 		return []string{fmt.Sprintf("let mut %s: *mut c_char = std::ptr::null_mut();", name), fmt.Sprintf("let mut %s_len = 0usize;", name)},
 			[]string{"&mut " + name, "&mut " + name + "_len"},
 			fmt.Sprintf("unsafe { take_string(%s, %s_len) }", name, name)
-	case kindBytes:
+	case describedBytes:
 		return []string{fmt.Sprintf("let mut %s: *mut c_void = std::ptr::null_mut();", name), fmt.Sprintf("let mut %s_len = 0usize;", name)},
 			[]string{"&mut " + name, "&mut " + name + "_len"},
 			fmt.Sprintf("unsafe { take_bytes(%s, %s_len) }", name, name)
-	case kindHandle:
+	case describedHandleOf:
 		return []string{fmt.Sprintf("let mut %s = 0usize;", name)},
 			[]string{"&mut " + name},
-			fmt.Sprintf("%s::from_handle(%s)", resultType.handle.name, name)
+			fmt.Sprintf("%s::from_handle(%s)", resultType.Handle, name)
 	default:
-		return []string{fmt.Sprintf("let mut %s: %s = Default::default();", name, resultType.scalar.rustType)},
+		return []string{fmt.Sprintf("let mut %s: %s = Default::default();", name, resultType.Scalar)},
 			[]string{"&mut " + name},
 			name
 	}
@@ -305,18 +305,18 @@ func rustTuple(items []string) string {
 }
 
 // trampoline is the C function, named name, that the callee calls for a callback of the type callbackType.
-func trampoline(callbackType valueType, name string) bindingTrampoline {
+func trampoline(callbackType describedType, name string) bindingTrampoline {
 	rustTrampoline := bindingTrampoline{Name: name, Params: []string{"data: *mut c_void"}}
-	for i, callbackParamType := range callbackType.callbackParams {
+	for i, callbackParamType := range callbackType.Params {
 		paramName := fmt.Sprintf("x%d", i)
 		rustTrampoline.Params = append(rustTrampoline.Params, callbackFFIParams(callbackParamType, paramName)...)
 		rustTrampoline.ArgTypes = append(rustTrampoline.ArgTypes, rustArgType(callbackParamType))
 		// A string or bytes is borrowed from the callee for the call, not copied.
-		switch callbackParamType.kind {
-		case kindString:
+		switch callbackParamType.Kind {
+		case describedString:
 			rustTrampoline.Conversions = append(rustTrampoline.Conversions, fmt.Sprintf("let %s = unsafe { borrow_str(%s, %s_len) };", paramName, paramName, paramName))
 			rustTrampoline.Args = append(rustTrampoline.Args, "&"+paramName)
-		case kindBytes:
+		case describedBytes:
 			rustTrampoline.Conversions = append(rustTrampoline.Conversions, fmt.Sprintf("let %s = unsafe { borrow_bytes(%s, %s_len) };", paramName, paramName, paramName))
 			rustTrampoline.Args = append(rustTrampoline.Args, paramName)
 		default:
@@ -326,15 +326,15 @@ func trampoline(callbackType valueType, name string) bindingTrampoline {
 	return rustTrampoline
 }
 
-// field is the getter of the field boundField of the type rustHandle, which calls its C function, and declares that C function in FFI.
-func (file *bindingFile) field(rustHandle *bindingHandle, boundField *field) bindingFunction {
-	cName := rustHandle.CPrefix + "_" + boundField.name
-	file.FFI = append(file.FFI, fmt.Sprintf("pub fn %s(recv: usize, %s);", cName, strings.Join(ffiOutParams(boundField.valueType, "out0"), ", ")))
-	getter := bindingFunction{Doc: boundField.doc, Name: rustName(boundField.name), Params: []string{"&self"}, ReturnType: rustResultType(boundField.valueType)}
+// field is the getter of the field boundField of a handle type, which calls its C function, and declares that C function in FFI.
+func (file *bindingFile) field(boundField describedField) bindingFunction {
+	cName := boundField.CName
+	file.FFI = append(file.FFI, fmt.Sprintf("pub fn %s(recv: usize, %s);", cName, strings.Join(ffiOutParams(boundField.Type, "out0"), ", ")))
+	getter := bindingFunction{Doc: boundField.Doc, Name: rustName(boundField.Name), Params: []string{"&self"}, ReturnType: rustResultType(boundField.Type)}
 	if getter.Doc == "" {
-		getter.Doc = "The field " + boundField.name + "."
+		getter.Doc = "The field " + boundField.Name + "."
 	}
-	locals, outArgs, value := rustOut(boundField.valueType, "out0")
+	locals, outArgs, value := rustOut(boundField.Type, "out0")
 	getter.Locals = locals
 	getter.Value = value
 	getter.Call = fmt.Sprintf("ffi::%s(%s)", cName, strings.Join(append([]string{"self.handle"}, outArgs...), ", "))

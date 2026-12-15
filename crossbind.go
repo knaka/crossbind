@@ -26,17 +26,17 @@ import (
 	"unicode"
 )
 
-// Options tells Generate what to bind and where to write it. GoCalleePackage and CExportDir are required, and RustBindingFile or LeanBindingFile, or both; the rest have defaults.
+// Options tells Generate what to bind and where to write it. GoCalleePackage is required, and RustBindingLink if RustBindingFile is given without CExportDir; the rest have defaults. Without any of CExportDir, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
 type Options struct {
 	// GoCalleePackage is the Go package of the callee, a pattern as go build takes it.
 	GoCalleePackage string
 	// CExportPrefix is the prefix of the C functions of the C export, the package name by default.
 	CExportPrefix string
-	// CExportDir is the directory to write the C export to, which holds only what crossbind writes: for a callee of Go, main.go, a main package of its own.
+	// CExportDir is the directory to write the C export to, which holds only what crossbind writes: for a callee of Go, main.go, a main package of its own. None if empty.
 	CExportDir string
 	// RustBindingFile is the file to write the binding of Rust to, none if empty.
 	RustBindingFile string
-	// RustBindingLink is the name of the static library, lib<name>.a, that the C export is built into and the binding of Rust links, as #[link(name = ...)] takes it; the name of the directory of the C export by default.
+	// RustBindingLink is the name of the static library, lib<name>.a, that the C export is built into and the binding of Rust links, as #[link(name = ...)] takes it; the name of the directory of the C export by default, so required without CExportDir.
 	RustBindingLink string
 	// LeanBindingFile is the file to write the binding of Lean 4 to, a .lean file, none if empty.
 	LeanBindingFile string
@@ -44,17 +44,19 @@ type Options struct {
 	LeanBindingCFile string
 	// LeanBindingNamespace is the Lean namespace of the binding of Lean 4; the package name, capitalized, by default.
 	LeanBindingNamespace string
+	// CalleeDescriptionOutput is the file to write the callee description to, as JSON, none if empty.
+	CalleeDescriptionOutput string
 	// Stderr receives the warnings of what is skipped and the errors of rustfmt; os.Stderr if nil.
 	Stderr io.Writer
 }
 
-// Generate reads the package of opts.GoCalleePackage and writes its C export and the bindings that opts asks for.
+// Generate reads the package of opts.GoCalleePackage, warning of what it skips, and writes what opts asks for of it: its C export, its bindings and its callee description, or nothing.
 func Generate(opts *Options) error {
-	if opts.GoCalleePackage == "" || opts.CExportDir == "" {
-		return errors.New("the callee package and the directory of the C export are required")
+	if opts.GoCalleePackage == "" {
+		return errors.New("the callee package is required")
 	}
-	if opts.RustBindingFile == "" && opts.LeanBindingFile == "" {
-		return errors.New("the file of the binding of Rust or of Lean 4, or both, are required")
+	if opts.RustBindingFile != "" && opts.RustBindingLink == "" && opts.CExportDir == "" {
+		return errors.New("the name of the library that the binding of Rust links is required without the directory of the C export, whose name it defaults to")
 	}
 	stderr := opts.Stderr
 	if stderr == nil {
@@ -66,12 +68,24 @@ func Generate(opts *Options) error {
 	if err != nil {
 		return err
 	}
-	cexportSrc, err := generateCExport(pkgAPI)
-	if err != nil {
-		return err
+	description := describe(pkgAPI)
+	if opts.CalleeDescriptionOutput != "" {
+		descriptionJSON, err := marshalCalleeDescription(description)
+		if err != nil {
+			return err
+		}
+		if err := writeFile(opts.CalleeDescriptionOutput, descriptionJSON); err != nil {
+			return err
+		}
 	}
-	if err := writeFile(filepath.Join(opts.CExportDir, "main.go"), cexportSrc); err != nil {
-		return err
+	if opts.CExportDir != "" {
+		cexportSrc, err := generateCExport(pkgAPI)
+		if err != nil {
+			return err
+		}
+		if err := writeFile(filepath.Join(opts.CExportDir, "main.go"), cexportSrc); err != nil {
+			return err
+		}
 	}
 	if opts.RustBindingFile != "" {
 		rustBindingLink := opts.RustBindingLink
@@ -82,7 +96,7 @@ func Generate(opts *Options) error {
 			}
 			rustBindingLink = filepath.Base(cexportAbsDir)
 		}
-		if err := writeFile(opts.RustBindingFile, generateRustBinding(pkgAPI, rustBindingLink)); err != nil {
+		if err := writeFile(opts.RustBindingFile, generateRustBinding(description, rustBindingLink)); err != nil {
 			return err
 		}
 		// As openrpcgen does: the Rust code is laid out close to rustfmt's, and finished by it where it is at hand.
@@ -101,9 +115,9 @@ func Generate(opts *Options) error {
 		}
 		leanBindingNamespace := opts.LeanBindingNamespace
 		if leanBindingNamespace == "" {
-			leanBindingNamespace = capitalize(pkgAPI.pkgName)
+			leanBindingNamespace = capitalize(description.Callee.Name)
 		}
-		leanSrc, glueSrc := generateLeanBinding(pkgAPI, leanBindingNamespace)
+		leanSrc, glueSrc := generateLeanBinding(description, leanBindingNamespace)
 		if err := writeFile(opts.LeanBindingFile, leanSrc); err != nil {
 			return err
 		}

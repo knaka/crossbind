@@ -184,6 +184,7 @@ The callee description is the model `api` with the Go taken out. It describes on
   "version": 1,
   "callee": {"language": "go", "package": "github.com/knaka/src/go/gmast", "name": "gmast"},
   "prefix": "gmast",
+  "windowsMaxStackSize": 67108864,
   "init": false,
   "handles": [
     {"name": "Document", "doc": "...", "cName": "gmast_Document",
@@ -210,7 +211,9 @@ The callee description is the model `api` with the Go taken out. It describes on
   - For Rust: the paths of types and functions, the kind of receiver (`&self`, `&mut self`), and whether an argument is `&str` or `String`.
   - For Lean: the full constant names, whether a function is in `IO`, and the module initializer.
   - The binding generators never read it.
+- **`windowsMaxStackSize`.** The largest stack, in bytes, that a thread may have to call the C export on Windows, as the runtime of the callee requires: 64 MiB for Go, which refuses larger ones. The binding of Lean makes the stack of `main` smaller to fit it. Left out for no limit.
 - **Version.** `version` changes whenever the format changes incompatibly, and the generators refuse a version they do not know.
+- **What is implemented.** The types are in `description.go`, and `describe` makes the description from the model `api`. `init` and `source` are not there yet: they are added with the steps that need them, and a description without them reads as one with `init` false and an empty `source`.
 
 The extractors are in the same program as the generators, and pass the description in memory. crossbind can also write it to a JSON file with an option, for these uses:
 
@@ -237,6 +240,14 @@ So crossbind is one command, written in Go, for every callee language. What read
 
 ### Options
 
+The options fall into three groups:
+
+- **The input: exactly one.** An option that names the callee: `--go-callee-package` now, and `--rust-callee-crate`, `--lean-callee-module` and `--callee-description-input` to come. `--lean-callee-module` may be repeated, but it is still the one input.
+- **The outputs: any number, none included.** `--cexport-output-dir`, `--rust-binding-output`, `--lean-binding-output` and `--callee-description-output`. Only what is given is written. With none, crossbind only reads the callee, failing if it cannot and warning of what it skips, which checks the callee without writing anything.
+- **The modifiers.** `--cexport-symbol-prefix`, `--rust-binding-link-name`, `--lean-binding-c-output` and `--lean-binding-namespace` adjust an input or an output, and have defaults. The one exception is `--rust-binding-link-name`: its default is the name of the directory of the C export, so it is required with `--rust-binding-output` but without `--cexport-output-dir`.
+
+With `--callee-description-input`, the C names are already in the description, as `cName`, so `--cexport-symbol-prefix` is refused there rather than ignored.
+
 Each callee language names its callee in its own unit, so each has an option of its own, named with the language first, as the options of the bindings are: `--rust-binding-output`, `--lean-binding-output`. The option tells crossbind the language, so no option such as `--callee-language` is needed, and exactly one of them is given. `--help` lists the options of each language together, as it sorts them by name.
 
 | Callee | Option | Value |
@@ -260,7 +271,7 @@ The C export is named by one option for every language, `--cexport-output-dir`, 
    - The generated files must stay byte-identical. Check this with the tests.
 2. **Move the Go-only parts into `source`.**
    - Make the C export of Go read them from there.
-   - Add `--callee-description-output`, to write the description as JSON, and `--callee-description-input`, to read it instead of a package.
+   - Add `--callee-description-input`, to read the description instead of a package, refusing a version it does not know. `--callee-description-output`, which writes it as JSON, came with step 1.
    - Test a round trip through the file.
 3. **Add Rust.**
    - The extractor in Go, which runs `cargo +nightly-<date> rustdoc` and reads its JSON.

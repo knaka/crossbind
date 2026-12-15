@@ -28,20 +28,21 @@ func TestLeanName(t *testing.T) {
 // TestLeanGlueLimitsMainStackOnlyForCalleeThatAsks checks that the C glue makes the stack of main smaller on Windows only when the callee has a limit, as a callee of Go has, and to half of it.
 func TestLeanGlueLimitsMainStackOnlyForCalleeThatAsks(t *testing.T) {
 	pkgAPI, _ := loadGoFixture(t)
-	_, glue := generateLeanBinding(pkgAPI, "Fixture")
+	description := describe(pkgAPI)
+	_, glue := generateLeanBinding(description, "Fixture")
 	if !strings.Contains(string(glue), `_putenv_s("LEAN_STACK_SIZE_KB", "32768");`) {
 		t.Errorf("the C glue for a callee of Go does not make the stack of main 32 MiB:\n%s", glue)
 	}
-	pkgAPI.windowsMaxStackSize = 0
-	if _, glue := generateLeanBinding(pkgAPI, "Fixture"); strings.Contains(string(glue), "LEAN_STACK_SIZE_KB") {
+	description.WindowsMaxStackSize = 0
+	if _, glue := generateLeanBinding(description, "Fixture"); strings.Contains(string(glue), "LEAN_STACK_SIZE_KB") {
 		t.Errorf("the C glue for a callee with no limit sets LEAN_STACK_SIZE_KB:\n%s", glue)
 	}
 }
 
-// buildLeanCaller writes the binding of Lean of pkgAPI and its C glue to the directory out, where the C export of the fixture is built into libfixture.a, and builds there with Lake the package testdata/caller/lean/lakefile.lean, which links them with testdata/caller/lean/Main.lean, a caller that calls each function of the fixture through the binding, returning the path of the caller.
-func buildLeanCaller(t *testing.T, lake, out string, pkgAPI *api) string {
+// buildLeanCaller writes the binding of Lean of the callee that description describes, and its C glue, to the directory out, where the C export of the fixture is built into libfixture.a, and builds there with Lake the package testdata/caller/lean/lakefile.lean, which links them with testdata/caller/lean/Main.lean, a caller that calls each function of the fixture through the binding, returning the path of the caller.
+func buildLeanCaller(t *testing.T, lake, out string, description *calleeDescription) string {
 	t.Helper()
-	leanSrc, glueSrc := generateLeanBinding(pkgAPI, "Fixture")
+	leanSrc, glueSrc := generateLeanBinding(description, "Fixture")
 	writeTestFile(t, filepath.Join(out, "Fixture.lean"), leanSrc)
 	writeTestFile(t, filepath.Join(out, "Fixture.c"), glueSrc)
 	for _, name := range []string{"lakefile.lean", "lean-toolchain", "Main.lean"} {

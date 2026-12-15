@@ -74,7 +74,7 @@ func TestGoCalleeWithRustCaller(t *testing.T) {
 	rustc := lookTool(t, "rustc")
 	out := t.TempDir()
 	pkgAPI := buildGoFixtureCExport(t, out)
-	checkCaller(t, buildRustCaller(t, rustc, out, pkgAPI))
+	checkCaller(t, buildRustCaller(t, rustc, out, describe(pkgAPI)))
 }
 
 // TestGoCalleeWithLeanCaller links the C export of testdata/callee/go/fixture with the caller of Lean, and runs it.
@@ -82,5 +82,5 @@ func TestGoCalleeWithLeanCaller(t *testing.T) {
 	lake := lookTool(t, "lake")
 	out := t.TempDir()
 	pkgAPI := buildGoFixtureCExport(t, out)
-	checkCaller(t, buildLeanCaller(t, lake, out, pkgAPI))
+	checkCaller(t, buildLeanCaller(t, lake, out, describe(pkgAPI)))
 }

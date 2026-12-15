@@ -26,10 +26,10 @@ func TestRustName(t *testing.T) {
 	}
 }
 
-// buildRustCaller writes the binding of Rust of pkgAPI to the directory out, where the C export of the fixture is built into libfixture.a, and builds with rustc there testdata/caller/rust/main.rs, a caller that calls each function of the fixture through the binding, returning the path of the caller.
-func buildRustCaller(t *testing.T, rustc, out string, pkgAPI *api) string {
+// buildRustCaller writes the binding of Rust of the callee that description describes to the directory out, where the C export of the fixture is built into libfixture.a, and builds with rustc there testdata/caller/rust/main.rs, a caller that calls each function of the fixture through the binding, returning the path of the caller.
+func buildRustCaller(t *testing.T, rustc, out string, description *calleeDescription) string {
 	t.Helper()
-	writeTestFile(t, filepath.Join(out, "fixture_gen.rs"), generateRustBinding(pkgAPI, "fixture"))
+	writeTestFile(t, filepath.Join(out, "fixture_gen.rs"), generateRustBinding(description, "fixture"))
 	copyTestdata(t, "caller/rust", "main.rs", out)
 	callerBin := filepath.Join(out, "main"+exeSuffix())
 	args := []string{"--edition", "2021", "-L", "native=" + out, "-o", callerBin}

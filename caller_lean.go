@@ -80,12 +80,12 @@ type leanTrampoline struct {
 	Apply string
 }
 
-// leanScalar is how a basic type of Go goes across to Lean: as leanType in Lean, which passes it to the C glue unboxed as abiType, and boxes it with box, a format of one value, where it is an object, as in a tuple, the result of IO, or an argument of a closure.
+// leanScalar is how a scalar goes across to Lean: as leanType in Lean, which passes it to the C glue unboxed as abiType, and boxes it with box, a format of one value, where it is an object, as in a tuple, the result of IO, or an argument of a closure.
 type leanScalar struct {
 	leanType, abiType, box string
 }
 
-// leanScalars are the Lean types of the Go types, keyed by the Rust types of scalars, which tell the Go types apart as finely as needed. Int8 to Int64 are passed as the unsigned integers of their widths.
+// leanScalars are the Lean types of the scalars, keyed by their names. Int8 to Int64 are passed as the unsigned integers of their widths.
 var leanScalars = map[string]leanScalar{
 	"bool": {"Bool", "uint8_t", "lean_box(%s)"},
 	"i8":   {"Int8", "uint8_t", "lean_box((uint8_t)%s)"},
@@ -100,9 +100,9 @@ var leanScalars = map[string]leanScalar{
 	"f64":  {"Float", "double", "lean_box_float(%s)"},
 }
 
-// leanScalarOf is the Lean type of the scalar of valueType.
-func leanScalarOf(scalarType valueType) leanScalar {
-	return leanScalars[scalarType.scalar.rustType]
+// leanScalarOf is the Lean type of the scalar of scalarType.
+func leanScalarOf(scalarType describedType) leanScalar {
+	return leanScalars[scalarType.Scalar]
 }
 
 // leanKeywords are the keywords of Lean 4 that a name may collide with, which are written in guillemets, «», where they are names.
@@ -137,17 +137,17 @@ func leanDocComment(text string) string {
 }
 
 // leanArgType is the Lean type of a parameter for a value of the type argType. The objects are borrowed, @&, for the call, so that the C glue does not release them.
-func leanArgType(argType valueType) string {
-	switch argType.kind {
-	case kindString:
+func leanArgType(argType describedType) string {
+	switch argType.Kind {
+	case describedString:
 		return "@& String"
-	case kindBytes:
+	case describedBytes:
 		return "@& ByteArray"
-	case kindHandle:
-		return "@& " + argType.handle.name
-	case kindCallback:
+	case describedHandleOf:
+		return "@& " + argType.Handle
+	case describedCallback:
 		var types []string
-		for _, callbackParamType := range argType.callbackParams {
+		for _, callbackParamType := range argType.Params {
 			types = append(types, leanValueType(callbackParamType))
 		}
 		return "@& (" + strings.Join(append(types, "IO Unit"), " → ") + ")"
@@ -157,54 +157,54 @@ func leanArgType(argType valueType) string {
 }
 
 // leanValueType is the Lean type of a result, or of an argument of a callback, for a value of the type resultType.
-func leanValueType(resultType valueType) string {
-	switch resultType.kind {
-	case kindString:
+func leanValueType(resultType describedType) string {
+	switch resultType.Kind {
+	case describedString:
 		return "String"
-	case kindBytes:
+	case describedBytes:
 		return "ByteArray"
-	case kindHandle:
-		return resultType.handle.name
+	case describedHandleOf:
+		return resultType.Handle
 	default:
 		return leanScalarOf(resultType).leanType
 	}
 }
 
 // cexportCArgParams is the C parameters of a C function of the C export for an argument of the type argType, as goParams has them, for the C glue to declare it.
-func cexportCArgParams(argType valueType, name string) []string {
-	switch argType.kind {
-	case kindString:
+func cexportCArgParams(argType describedType, name string) []string {
+	switch argType.Kind {
+	case describedString:
 		return []string{"const char *" + name, "size_t " + name + "_len"}
-	case kindBytes:
+	case describedBytes:
 		return []string{"const void *" + name, "size_t " + name + "_len"}
-	case kindHandle:
+	case describedHandleOf:
 		return []string{"uintptr_t " + name}
-	case kindCallback:
+	case describedCallback:
 		return []string{"void (*" + name + ")(" + strings.Join(callbackCParamTypes(argType), ", ") + ")", "void *" + name + "_data"}
 	default:
-		return []string{argType.scalar.cType + " " + name}
+		return []string{cScalarTypes[argType.Scalar] + " " + name}
 	}
 }
 
 // cexportCOutParams is the C parameters of a C function of the C export that take a result of the type resultType, as goOutParams has them.
-func cexportCOutParams(resultType valueType, name string) []string {
-	switch resultType.kind {
-	case kindString:
+func cexportCOutParams(resultType describedType, name string) []string {
+	switch resultType.Kind {
+	case describedString:
 		return []string{"char **" + name, "size_t *" + name + "_len"}
-	case kindBytes:
+	case describedBytes:
 		return []string{"void **" + name, "size_t *" + name + "_len"}
-	case kindHandle:
+	case describedHandleOf:
 		return []string{"uintptr_t *" + name}
 	default:
-		return []string{resultType.scalar.cType + " *" + name}
+		return []string{cScalarTypes[resultType.Scalar] + " *" + name}
 	}
 }
 
 // callbackCParamTypes is the types of the parameters of the C function of a callback of the type callbackType, which gets the data of the callback first, as the C export declares it.
-func callbackCParamTypes(callbackType valueType) []string {
+func callbackCParamTypes(callbackType describedType) []string {
 	paramTypes := []string{"void *"}
-	for i, callbackParamType := range callbackType.callbackParams {
-		for _, cParam := range callbackCParams(callbackParamType, fmt.Sprintf("x%d", i)) {
+	for i, callbackParamType := range callbackType.Params {
+		for _, cParam := range callbackParamType.callbackCParams(fmt.Sprintf("x%d", i)) {
 			// The type of the parameter, before its name, such as size_t in size_t x0_len, or const char * in const char *x0.
 			paramTypes = append(paramTypes, strings.TrimSpace(cParam[:strings.LastIndexAny(cParam, " *")+1]))
 		}
@@ -212,12 +212,12 @@ func callbackCParamTypes(callbackType valueType) []string {
 	return paramTypes
 }
 
-// leanBox is the expression of the object of Lean for the C value in the variable name, of the type valueType, which a string or bytes is copied into.
-func leanBox(boxedType valueType, name string) string {
-	switch boxedType.kind {
-	case kindString:
+// leanBox is the expression of the object of Lean for the C value in the variable name, of the type boxedType, which a string or bytes is copied into.
+func leanBox(boxedType describedType, name string) string {
+	switch boxedType.Kind {
+	case describedString:
 		return fmt.Sprintf("crossbind_copy_string(%s, %s_len)", name, name)
-	case kindBytes:
+	case describedBytes:
 		return fmt.Sprintf("crossbind_copy_bytes(%s, %s_len)", name, name)
 	default:
 		return fmt.Sprintf(leanScalarOf(boxedType).box, name)
@@ -236,23 +236,23 @@ func leanTuple(items []string) string {
 	return tuple
 }
 
-// generateLeanBinding writes the binding of pkgAPI in Lean, in the namespace namespace: the Lean declarations, and the C glue that they call.
-func generateLeanBinding(pkgAPI *api, namespace string) (lean, glue []byte) {
-	file := &leanBindingFile{PkgPath: pkgAPI.pkgPath, Prefix: pkgAPI.prefix, Namespace: namespace, WindowsMainStackKB: leanMainStackKB(pkgAPI.windowsMaxStackSize)}
-	for _, handle := range pkgAPI.handles {
-		leanHandle := leanHandle{Name: handle.name, Doc: leanDocComment(handle.doc), CPrefix: pkgAPI.prefix + "_" + handle.name, GluePrefix: pkgAPI.prefix + "_lean_" + handle.name}
+// generateLeanBinding writes the binding in Lean of the callee that description describes, in the namespace namespace: the Lean declarations, and the C glue that they call.
+func generateLeanBinding(description *calleeDescription, namespace string) (lean, glue []byte) {
+	file := &leanBindingFile{PkgPath: description.Callee.Package, Prefix: description.Prefix, Namespace: namespace, WindowsMainStackKB: leanMainStackKB(description.WindowsMaxStackSize)}
+	for _, handle := range description.Handles {
+		leanHandle := leanHandle{Name: handle.Name, Doc: leanDocComment(handle.Doc), CPrefix: handle.CName, GluePrefix: description.Prefix + "_lean_" + handle.Name}
 		file.CExportDecls = append(file.CExportDecls, fmt.Sprintf("void %s_free(uintptr_t recv);", leanHandle.CPrefix))
 		file.Handles = append(file.Handles, leanHandle)
 	}
-	for _, boundFunc := range pkgAPI.funcs {
-		file.function(boundFunc)
+	for _, boundFunc := range description.Funcs {
+		file.function(boundFunc, nil)
 	}
-	for i, handle := range pkgAPI.handles {
-		for _, boundField := range handle.fields {
+	for i, handle := range description.Handles {
+		for _, boundField := range handle.Fields {
 			file.field(&file.Handles[i], boundField)
 		}
-		for _, method := range handle.methods {
-			file.function(method)
+		for _, method := range handle.Methods {
+			file.function(method, &handle)
 		}
 	}
 	return executeLeanTemplate(leanBindingTemplate, file), executeLeanTemplate(leanGlueTemplate, file)
@@ -268,57 +268,57 @@ func executeLeanTemplate(tmpl *template.Template, file *leanBindingFile) []byte 
 	return append(bytes.TrimRight(out.Bytes(), "\n"), '\n')
 }
 
-// function declares boundFunc in Lean, and writes the C function of the C glue that calls its C function in the C export, which it declares too.
-func (file *leanBindingFile) function(boundFunc *function) {
-	cexportName := boundFunc.cName(file.Prefix)
+// function declares boundFunc in Lean, a method of the handle type receiver unless it is nil, and writes the C function of the C glue that calls its C function in the C export, which it declares too.
+func (file *leanBindingFile) function(boundFunc describedFunction, receiver *describedHandle) {
+	cexportName := boundFunc.CName
 	glueName := file.Prefix + "_lean_" + strings.TrimPrefix(cexportName, file.Prefix+"_")
-	decl := leanDecl{Doc: boundFunc.doc, Name: leanName(boundFunc.name), CName: glueName}
+	decl := leanDecl{Doc: boundFunc.Doc, Name: leanName(boundFunc.Name), CName: glueName}
 	if decl.Doc == "" {
-		decl.Doc = "Call " + boundFunc.name + "."
+		decl.Doc = "Call " + boundFunc.Name + "."
 	}
 	glueFunc := leanGlueFunction{Name: glueName}
 	var cexportParams, args, callbacks []string
-	if boundFunc.receiver != nil {
+	if receiver != nil {
 		// A method is declared in the namespace of its type, so that it can be called as x.method.
-		decl.Name = boundFunc.receiver.name + "." + decl.Name
-		decl.Params = append(decl.Params, "(self : @& "+boundFunc.receiver.name+")")
+		decl.Name = receiver.Name + "." + decl.Name
+		decl.Params = append(decl.Params, "(self : @& "+receiver.Name+")")
 		glueFunc.Params = append(glueFunc.Params, "b_lean_obj_arg self")
 		cexportParams = append(cexportParams, "uintptr_t recv")
 		args = append(args, "crossbind_handle(self)")
 	}
-	for _, boundParam := range boundFunc.params {
-		paramType := boundParam.valueType
+	for _, boundParam := range boundFunc.Params {
+		paramType := boundParam.Type
 		// The C names are prefixed, as a Go name may be a keyword of C, such as char.
-		name := "arg_" + boundParam.name
-		decl.Params = append(decl.Params, fmt.Sprintf("(%s : %s)", leanName(boundParam.name), leanArgType(paramType)))
+		name := "arg_" + boundParam.Name
+		decl.Params = append(decl.Params, fmt.Sprintf("(%s : %s)", leanName(boundParam.Name), leanArgType(paramType)))
 		cexportParams = append(cexportParams, cexportCArgParams(paramType, name)...)
-		switch paramType.kind {
-		case kindString:
+		switch paramType.Kind {
+		case describedString:
 			glueFunc.Params = append(glueFunc.Params, "b_lean_obj_arg "+name)
 			// The size of a string of Lean counts its terminating NUL.
 			args = append(args, fmt.Sprintf("lean_string_cstr(%s)", name), fmt.Sprintf("lean_string_size(%s) - 1", name))
-		case kindBytes:
+		case describedBytes:
 			glueFunc.Params = append(glueFunc.Params, "b_lean_obj_arg "+name)
 			args = append(args, fmt.Sprintf("lean_sarray_cptr(%s)", name), fmt.Sprintf("lean_sarray_size(%s)", name))
-		case kindHandle:
+		case describedHandleOf:
 			glueFunc.Params = append(glueFunc.Params, "b_lean_obj_arg "+name)
 			args = append(args, fmt.Sprintf("crossbind_handle(%s)", name))
-		case kindCallback:
+		case describedCallback:
 			glueFunc.Params = append(glueFunc.Params, "b_lean_obj_arg "+name)
 			// The closure is passed with the error that it may throw, which ends the calls of it and is returned when the call returns.
-			callbackVar := "callback_" + boundParam.name
+			callbackVar := "callback_" + boundParam.Name
 			glueFunc.Body = append(glueFunc.Body, fmt.Sprintf("crossbind_callback %s = {%s, NULL};", callbackVar, name))
-			glueTrampoline := leanCallbackTrampoline(paramType, glueName+"_"+boundParam.name+"_call")
+			glueTrampoline := leanCallbackTrampoline(paramType, glueName+"_"+boundParam.Name+"_call")
 			glueFunc.Trampolines = append(glueFunc.Trampolines, glueTrampoline)
 			args = append(args, glueTrampoline.Name, "&"+callbackVar)
 			callbacks = append(callbacks, callbackVar)
 		default:
 			glueFunc.Params = append(glueFunc.Params, leanScalarOf(paramType).abiType+" "+name)
-			args = append(args, fmt.Sprintf("(%s)%s", paramType.scalar.cType, name))
+			args = append(args, fmt.Sprintf("(%s)%s", cScalarTypes[paramType.Scalar], name))
 		}
 	}
 	var resultTypes, resultValues []string
-	for i, resultType := range boundFunc.results {
+	for i, resultType := range boundFunc.Results {
 		outName := fmt.Sprintf("out%d", i)
 		cexportParams = append(cexportParams, cexportCOutParams(resultType, outName)...)
 		resultTypes = append(resultTypes, leanValueType(resultType))
@@ -340,7 +340,7 @@ func (file *leanBindingFile) function(boundFunc *function) {
 	if len(callbacks) > 0 {
 		callbackError = "callback_error"
 	}
-	if boundFunc.returnsError {
+	if boundFunc.ReturnsError {
 		file.CExportDecls = append(file.CExportDecls, fmt.Sprintf("char *%s(%s);", cexportName, strings.Join(cexportParams, ", ")))
 		glueFunc.Body = append(glueFunc.Body, "char *err = "+call)
 	} else {
@@ -353,7 +353,7 @@ func (file *leanBindingFile) function(boundFunc *function) {
 			glueFunc.Body = append(glueFunc.Body, fmt.Sprintf("callback_error = crossbind_first_error(callback_error, %s.error);", callbackVar))
 		}
 	}
-	if boundFunc.returnsError {
+	if boundFunc.ReturnsError {
 		// The results are not stored if there is an error.
 		glueFunc.Body = append(glueFunc.Body, fmt.Sprintf("if (err != NULL) return crossbind_error(err, %s);", callbackError))
 	}
@@ -364,22 +364,22 @@ func (file *leanBindingFile) function(boundFunc *function) {
 }
 
 // leanOut is how the C glue takes a result of the type resultType from the C function of the C export of the prefix through the out parameters name: the statements that declare the variables, the arguments that point to them, and the expression of the object of Lean, which takes over what the C export allocated.
-func leanOut(resultType valueType, prefix, name string) (locals, args []string, value string) {
-	switch resultType.kind {
-	case kindString:
+func leanOut(resultType describedType, prefix, name string) (locals, args []string, value string) {
+	switch resultType.Kind {
+	case describedString:
 		return []string{fmt.Sprintf("char *%s = NULL;", name), fmt.Sprintf("size_t %s_len = 0;", name)},
 			[]string{"&" + name, "&" + name + "_len"},
 			fmt.Sprintf("crossbind_take_string(%s, %s_len)", name, name)
-	case kindBytes:
+	case describedBytes:
 		return []string{fmt.Sprintf("void *%s = NULL;", name), fmt.Sprintf("size_t %s_len = 0;", name)},
 			[]string{"&" + name, "&" + name + "_len"},
 			fmt.Sprintf("crossbind_take_bytes(%s, %s_len)", name, name)
-	case kindHandle:
+	case describedHandleOf:
 		return []string{fmt.Sprintf("uintptr_t %s = 0;", name)},
 			[]string{"&" + name},
-			fmt.Sprintf("%s_lean_%s_external(%s)", prefix, resultType.handle.name, name)
+			fmt.Sprintf("%s_lean_%s_external(%s)", prefix, resultType.Handle, name)
 	default:
-		return []string{fmt.Sprintf("%s %s = 0;", resultType.scalar.cType, name)},
+		return []string{fmt.Sprintf("%s %s = 0;", cScalarTypes[resultType.Scalar], name)},
 			[]string{"&" + name},
 			leanBox(resultType, name)
 	}
@@ -398,12 +398,12 @@ func leanTupleType(types []string) string {
 }
 
 // leanCallbackTrampoline is the C function, named name, that the callee calls for a callback of the type callbackType, and that applies the closure of Lean to the arguments, boxed, and the world.
-func leanCallbackTrampoline(callbackType valueType, name string) leanTrampoline {
+func leanCallbackTrampoline(callbackType describedType, name string) leanTrampoline {
 	glueTrampoline := leanTrampoline{Name: name, Params: []string{"void *data"}}
 	var args []string
-	for i, callbackParamType := range callbackType.callbackParams {
+	for i, callbackParamType := range callbackType.Params {
 		paramName := fmt.Sprintf("x%d", i)
-		glueTrampoline.Params = append(glueTrampoline.Params, callbackCParams(callbackParamType, paramName)...)
+		glueTrampoline.Params = append(glueTrampoline.Params, callbackParamType.callbackCParams(paramName)...)
 		// A string or bytes, which the callee lends for the call, is copied, as Lean may keep it.
 		args = append(args, leanBox(callbackParamType, paramName))
 	}
@@ -418,21 +418,21 @@ func leanCallbackTrampoline(callbackType valueType, name string) leanTrampoline 
 }
 
 // field declares the getter of the field boundField of the type leanHandle in Lean, and writes the C function of the C glue that calls its C function in the C export, which it declares too.
-func (file *leanBindingFile) field(leanHandle *leanHandle, boundField *field) {
-	cexportName := leanHandle.CPrefix + "_" + boundField.name
-	glueName := leanHandle.GluePrefix + "_" + boundField.name
-	file.CExportDecls = append(file.CExportDecls, fmt.Sprintf("void %s(uintptr_t recv, %s);", cexportName, strings.Join(cexportCOutParams(boundField.valueType, "out0"), ", ")))
+func (file *leanBindingFile) field(leanHandle *leanHandle, boundField describedField) {
+	cexportName := boundField.CName
+	glueName := leanHandle.GluePrefix + "_" + boundField.Name
+	file.CExportDecls = append(file.CExportDecls, fmt.Sprintf("void %s(uintptr_t recv, %s);", cexportName, strings.Join(cexportCOutParams(boundField.Type, "out0"), ", ")))
 	decl := leanDecl{
-		Doc:        boundField.doc,
-		Name:       leanHandle.Name + "." + leanName(boundField.name),
+		Doc:        boundField.Doc,
+		Name:       leanHandle.Name + "." + leanName(boundField.Name),
 		CName:      glueName,
 		Params:     []string{"(self : @& " + leanHandle.Name + ")"},
-		ReturnType: "IO " + leanValueType(boundField.valueType),
+		ReturnType: "IO " + leanValueType(boundField.Type),
 	}
 	if decl.Doc == "" {
-		decl.Doc = "The field " + boundField.name + "."
+		decl.Doc = "The field " + boundField.Name + "."
 	}
-	locals, outArgs, value := leanOut(boundField.valueType, file.Prefix, "out0")
+	locals, outArgs, value := leanOut(boundField.Type, file.Prefix, "out0")
 	glueFunc := leanGlueFunction{Name: glueName, Params: []string{"b_lean_obj_arg self"}, Body: locals}
 	glueFunc.Body = append(glueFunc.Body,
 		fmt.Sprintf("%s(%s);", cexportName, strings.Join(append([]string{"crossbind_handle(self)"}, outArgs...), ", ")),
