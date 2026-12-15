@@ -4,6 +4,7 @@ set -- __MISE_TASKS_BASH "$@"; eval "shift; \${$1-false} || ! $1=true" && return
 pushd "${BASH_SOURCE[0]%[/\\]*}" &>/dev/null || pushd . >/dev/null
 . ./.lib/utils.sh
   init_temp_dir
+. ./.lib/docker.bash
 popd >/dev/null || exit
 
 # [TestName...] Run the Go tests with the given names, or all of them if none are given.
@@ -34,4 +35,21 @@ task_doc() {
     README.md \
     DEVELOPMENT.md \
     #nop
+}
+
+PRJ_DIR_ID="$(realpath "$PROJECT_DIR" | cksum | cut -d " " -f 1)"
+readonly PRJ_DIR_ID
+
+# Run Debian Docker container.
+task_docker__debian__run() {
+  run_docker_container \
+    --image="debian-$PRJ_DIR_ID" \
+    --dockerfile=./debian.Dockerfile \
+    --persist=.cache \
+    --persist=.local \
+    --persist=.rustup \
+    --persist=.cargo \
+    --persist=.elan \
+    --persist=go \
+    "$@"
 }

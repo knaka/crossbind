@@ -22,3 +22,4 @@ __debug_*
 # Added by goreleaser init:
 dist/
 cexport-*
+/.cache

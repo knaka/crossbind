@@ -24,6 +24,10 @@ _.path = [
   "$ELAN_HOME/bin",
 ]
 
+_.source = [
+  { path = "{{ config_root }}/.init-env.sh", tools = true },
+]
+
 [tasks."bootstrap:generate"]
 file = "https://raw.githubusercontent.com/knaka/src/v0.9.3/.mise/tasks/bootstrap/generate.sh"
 

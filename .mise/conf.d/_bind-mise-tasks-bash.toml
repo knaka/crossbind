@@ -35,3 +35,15 @@ popd >/dev/null || exit 1
 set -o nounset -o errexit -o pipefail
 TAIL_DEPTH=1 task_doc "$@"
 '''
+
+[tasks."docker:debian:run"]
+description='''Run Debian Docker container.'''
+run='''
+#!/usr/bin/env bash
+# ./.mise-tasks.bash:task_docker__debian__run
+pushd "$MISE_PROJECT_ROOT"/"." >/dev/null || exit 1
+. ./".mise-tasks.bash"
+popd >/dev/null || exit 1
+set -o nounset -o errexit -o pipefail
+TAIL_DEPTH=1 task_docker__debian__run "$@"
+'''
