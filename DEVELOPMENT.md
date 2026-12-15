@@ -266,18 +266,18 @@ The C export is named by one option for every language, `--cexport-output-dir`, 
 
 ### Order of work
 
-1. **Define the callee description in Go** as types with JSON tags.
+1. [x] **Define the callee description in Go** as types with JSON tags.
    - Make the binding generators read only it, and have `load` convert its model into it.
    - The generated files must stay byte-identical. Check this with the tests.
-2. **Move the Go-only parts into `cexport`.**
+2. [ ] **Move the Go-only parts into `cexport`.**
    - Make the C export of Go read them from there.
    - Add `--callee-description-input`, to read the description instead of a package, refusing a version it does not know. `--callee-description-output`, which writes it as JSON, came with step 1.
    - Test a round trip through the file.
-3. **Add Rust.**
+3. [ ] **Add Rust.**
    - The extractor in Go, which runs `cargo +nightly-<date> rustdoc` and reads its JSON.
    - The generator of the C export of Rust.
    - A fixture crate, and a test with a binding of Lean.
-4. **Add Lean.**
+4. [ ] **Add Lean.**
    - The script `Extract.lean`, embedded in crossbind, and the extractor in Go that runs it with `lake env lean --run` and reads its JSON.
    - The generator of the C export of Lean, with the `<prefix>_init` of the contract and its call from the bindings.
    - A fixture library, and a test with a binding of Rust.
