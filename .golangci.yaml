@@ -1,7 +1,7 @@
-version: 2
+version: "2"
 
 linters:
-  disable-all: true
+  default: none
   enable:
     - errcheck
     - govet
@@ -9,11 +9,11 @@ linters:
     - unused
     - exhaustive
     - revive
-  # disable:
-  #   # The "meta-linter" staticcheck seems to run even without explicit enable. It stops when explicitly disabled.
-  #   - staticcheck
   # Settings – Golangci-lint https://golangci-lint.run/docs/linters/configuration/
   settings:
+    govet:
+      enable:
+        - shadow
     staticcheck:
       checks:
         - "all"
@@ -30,3 +30,9 @@ linters:
         # arguments:
         #   allowedPackages:
         #     - "github.com/knaka/go-utils"
+  exclusions:
+    rules:
+      # Shadowing "err" is idiomatic, as in "if err := f(); err != nil".
+      - linters:
+          - govet
+        text: 'declaration of "err" shadows'
