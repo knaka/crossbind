@@ -191,9 +191,9 @@ Because the library is an `input_file`, Lake links the executable again when the
 |---|---|
 | `--go-callee-package <pattern>` | The Go package to bind, as `go build` takes it. Required. |
 | `--cexport-output-dir <dir>` | Where to write the C export, in the library's language. The directory holds only what crossbind writes, as the table below lists. Required. |
-| `--cexport-prefix <prefix>` | The prefix of the C functions. Defaults to the package name. |
+| `--cexport-symbol-prefix <prefix>` | The prefix of the C functions. Defaults to the package name. |
 | `--rust-binding-output <file>` | Where to write the binding in Rust. |
-| `--rust-binding-link <name>` | The name of the static library, `lib<name>.a`, that the binding in Rust links. Defaults to the name of the C export's directory, so set it only if you name the library differently when you build it. |
+| `--rust-binding-link-name <name>` | The name of the static library, `lib<name>.a`, that the binding in Rust links. Defaults to the name of the C export's directory, so set it only if you name the library differently when you build it. |
 | `--lean-binding-output <file>` | Where to write the binding in Lean, a `.lean` file. Its C glue is written next to it, to the same path with the extension `.c`, unless `--lean-binding-c-output` is given. |
 | `--lean-binding-c-output <file>` | Where to write the C glue of the binding in Lean. Defaults to the path of `--lean-binding-output` with its extension `.lean` replaced by `.c`. |
 | `--lean-binding-namespace <namespace>` | The namespace of the binding in Lean. Defaults to the package name, capitalized. |

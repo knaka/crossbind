@@ -2,8 +2,8 @@
 //
 // Usage:
 //
-//	crossbind --go-callee-package <pattern> [--cexport-prefix <prefix>] --cexport-output-dir <dir>
-//	    [--rust-binding-output <file> [--rust-binding-link <name>]]
+//	crossbind --go-callee-package <pattern> [--cexport-symbol-prefix <prefix>] --cexport-output-dir <dir>
+//	    [--rust-binding-output <file> [--rust-binding-link-name <name>]]
 //	    [--lean-binding-output <file> [--lean-binding-c-output <file>] [--lean-binding-namespace <namespace>]]
 package main
 
@@ -74,10 +74,10 @@ func main() {
 		pflag.PrintDefaults()
 	}
 	pflag.StringVar(&params.goCalleePackage, "go-callee-package", "", "the Go package of the callee, a `pattern` as go build takes it")
-	pflag.StringVar(&params.cexportPrefix, "cexport-prefix", "", "the `prefix` of the C functions of the C export, the package name by default")
+	pflag.StringVar(&params.cexportPrefix, "cexport-symbol-prefix", "", "the `prefix` of the C functions of the C export, the package name by default")
 	pflag.StringVar(&params.cexportDir, "cexport-output-dir", "", "the `directory` to write the C export to, which holds only what crossbind writes: for a callee of Go, main.go, a main package of its own")
 	pflag.StringVar(&params.rustBindingFile, "rust-binding-output", "", "the `file` to write the binding of Rust to")
-	pflag.StringVar(&params.rustBindingLink, "rust-binding-link", "", "the `name` of the static library, lib<name>.a, that the C export is built into and the binding of Rust links, as #[link(name = ...)] takes it; the name of the directory of the C export by default")
+	pflag.StringVar(&params.rustBindingLink, "rust-binding-link-name", "", "the `name` of the static library, lib<name>.a, that the C export is built into and the binding of Rust links, as #[link(name = ...)] takes it; the name of the directory of the C export by default")
 	pflag.StringVar(&params.leanBindingFile, "lean-binding-output", "", "the `file` to write the binding of Lean 4 to, a .lean file; its C glue is written next to it, to the same path with the extension .c, unless --lean-binding-c-output is given")
 	pflag.StringVar(&params.leanBindingCFile, "lean-binding-c-output", "", "the `file` to write the C glue of the binding of Lean 4 to; by default the path of --lean-binding-output with its extension .lean replaced by .c")
 	pflag.StringVar(&params.leanBindingNamespace, "lean-binding-namespace", "", "the Lean `namespace` of the binding of Lean 4; the package name, capitalized, by default")
