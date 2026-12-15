@@ -12,7 +12,7 @@ Calls go through the C ABI, but neither the library nor the program sees it: the
 | Library (callee) | Programs (callers) | Status |
 |---|---|---|
 | Go | Rust, Lean 4 | Experimental |
-| Rust | Lean 4 | Experimental |
+| Rust | Lean 4 | Experimental; [not on Windows yet](#platforms) |
 | Lean 4 | — | Planned |
 
 crossbind is written in Go. It reads a library of Go with Go's own type checker. A library of Rust is read by the rustdoc of your environment, which crossbind runs, and one of Lean is to be read by Lean, with a small script that crossbind carries. See [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -39,9 +39,11 @@ The package is read from source and type-checked with `golang.org/x/tools/go/pac
 
 ### Platforms
 
-crossbind is tested on Linux, macOS and Windows, where callers in Rust and in Lean are built against the C export of Go and run.
+crossbind is tested on Linux, macOS and Windows, where callers in Rust and in Lean are built against the C export of Go and run. A caller in Lean is also built against the C export of Rust and run, on Linux and macOS only.
 
-On Windows, a caller needs more:
+**A library in Rust does not work with a caller in Lean on Windows yet.** The caller does not link: the standard library of Rust needs the system libraries `ntdll` and `synchronization`, and the linker that comes with Lean has neither.
+
+On Windows, a caller of a library in Go needs more:
 
 - A caller in Rust is to be built for the target `x86_64-pc-windows-gnu`, as with `rustc --target x86_64-pc-windows-gnu` or `cargo build --target x86_64-pc-windows-gnu`, which links it with the MinGW linker. cgo builds the C export with MinGW gcc, and the C export registers the start of the Go runtime in `.ctors`, which the MSVC CRT does not run: a caller linked with the MSVC linker hangs at its first call into Go.
 - A caller in Lean is to have no thread whose stack is larger than 64 MiB, which the Go runtime refuses with the fatal error `bad g0 stack`, in `runtime.minit`. leanc links an executable with a stack of 100 MiB, which the thread that starts the Go runtime gets. Link the executable with a stack of 64 MiB, in `lakefile.lean`:

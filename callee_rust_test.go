@@ -80,6 +80,9 @@ func buildRustFixtureCExport(t *testing.T, cargo, out string) *calleeDescription
 
 // TestRustCalleeWithLeanCaller links the C export of testdata/callee/rust/fixture with the caller of Lean, and runs it. A caller of Rust links a callee of Rust directly, so there is no test of one.
 func TestRustCalleeWithLeanCaller(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("not linked on Windows yet: the standard library of Rust needs ntdll and synchronization, which the toolchain of Lean does not have")
+	}
 	cargo := lookTool(t, "cargo")
 	lake := lookTool(t, "lake")
 	out := t.TempDir()
