@@ -2,7 +2,7 @@ package crossbind
 
 import "go/types"
 
-// The API of the package, as far as it can be bound: what load finds, and what the generators write the C export and the binding of.
+// The API of the package, as far as it can be bound: what loadGo finds, and what describe makes the callee description of.
 
 // api is all that is bound of the package.
 type api struct {

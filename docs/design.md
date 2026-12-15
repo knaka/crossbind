@@ -12,13 +12,13 @@ crossbind is one program, in two halves that meet in the *callee description*:
 The steps:
 
 1. The extractor makes the description:
-   - For Go, `load` (`callee_go.go`) reads the package with `golang.org/x/tools/go/packages` and turns what can be bound into the model `api` (`api.go`), and `describe` (`description.go`) turns that into the description. The model carries types of Go, which only these two and nothing else read.
+   - For Go, `loadGo` (`callee_go.go`) reads the package with `golang.org/x/tools/go/packages` and turns what can be bound into the model `api` (`api.go`), which it has `describe` (`description.go`) turn into the description. The model carries types of Go, which only these two and nothing else read.
    - For Rust, `loadRust` (`callee_rust.go`) makes the description directly.
    - `readCalleeDescription` (`description.go`) reads one from a file instead.
 2. `generateGoCExport` (`callee_go_cexport.go`) or `generateRustCExport` (`callee_rust_cexport.go`) writes the C export.
 3. `generateGoBinding` (`caller_go.go`), `generateRustBinding` (`caller_rust.go`) and `generateLeanBinding` (`caller_lean.go`) write the bindings.
 
-`Generate` (`crossbind.go`) runs the steps, and the command `cmd/crossbind` parses the options and calls it.
+`Execute` (`crossbind.go`) runs the steps, and the command `cmd/crossbind` parses the options and calls it.
 
 ## The C ABI contract
 

@@ -38,12 +38,16 @@ includes = [
 ]
 
 [tools]
+"packslip:github.com/knaka/mdpp" = "0.9.19"
+
 # The target x86_64-pc-windows-gnu: on Windows, a caller of Rust is built for it, so that it is linked by the MinGW linker, as the C export of Go is built by cgo with MinGW gcc. The MSVC CRT does not run the initializer that the C export registers in .ctors, and the Go runtime is never started.
+[[tools."rust"]]
+version = "1.100.1"
+targets = '{{ os(windows="x86_64-pc-windows-gnu", macos="", linux="") }}'
+
 # The nightly second, as only the first version is active: crossbind runs it by name, as cargo +nightly-<date>, to read a callee of Rust with rustdoc JSON, which only nightly writes. Its date pins the format_version of the JSON that the extractor reads, rustdocToolchain in callee_rust.go, and the two change together.
-"rust" = [
-  { version = "1.100.1", targets = '{{ os(windows="x86_64-pc-windows-gnu", macos="", linux="") }}' },
-  "nightly-2026-12-01",
-]
+[[tools."rust"]]
+version = "nightly-2026-12-01"
 
 [tools."http:elan"]
 version = "4.4.0"

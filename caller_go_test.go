@@ -63,10 +63,10 @@ func TestGoBindingTellsNamesApart(t *testing.T) {
 	}
 }
 
-// TestGenerateRefusesGoBindingOfGo checks that the binding of Go is refused for a callee of Go, given as a package or as a callee description, and that nothing is written then.
-func TestGenerateRefusesGoBindingOfGo(t *testing.T) {
+// TestExecuteRefusesGoBindingOfGo checks that the binding of Go is refused for a callee of Go, given as a package or as a callee description, and that nothing is written then.
+func TestExecuteRefusesGoBindingOfGo(t *testing.T) {
 	descriptionFile := filepath.Join(t.TempDir(), "fixture.json")
-	if err := Generate(&Options{GoCalleePackage: "./testdata/callee/go/fixture", CalleeDescriptionOutput: descriptionFile, Stderr: io.Discard}); err != nil {
+	if err := Execute(&Options{GoCalleePackage: "./testdata/callee/go/fixture", CalleeDescriptionOutput: descriptionFile, Stderr: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
 	for name, opts := range map[string]Options{
@@ -77,7 +77,7 @@ func TestGenerateRefusesGoBindingOfGo(t *testing.T) {
 		opts.CExportDir = filepath.Join(out, "cexport")
 		opts.GoBindingFile = filepath.Join(out, "fixture.go")
 		opts.Stderr = io.Discard
-		if err := Generate(&opts); err == nil || !strings.Contains(err.Error(), "import its package instead") {
+		if err := Execute(&opts); err == nil || !strings.Contains(err.Error(), "import its package instead") {
 			t.Errorf("%s: error %v, want one that tells to import the package", name, err)
 		}
 		if _, err := os.Stat(out); !os.IsNotExist(err) {

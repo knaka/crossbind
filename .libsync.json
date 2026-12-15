@@ -4,6 +4,7 @@
       "name": "lib-sh",
       "repo": "git@github.com:knaka/src.git",
       "paths": [
+        ".shellcheckrc",
         ".lib/utils.sh",
         ".lib/ip.sh",
         ".lib/cui.sh",

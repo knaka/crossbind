@@ -27,7 +27,7 @@ import (
 	"unicode"
 )
 
-// Options tells Generate what to bind and where to write it. Exactly one of GoCalleePackage, RustCalleeCrate and CalleeDescriptionInput is required, and RustBindingLink if RustBindingFile is given without CExportDir, as is GoBindingLink if GoBindingFile is; the rest have defaults. Without any of CExportDir, GoBindingFile, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
+// Options tells Execute what to bind and where to write it. Exactly one of GoCalleePackage, RustCalleeCrate and CalleeDescriptionInput is required, and RustBindingLink if RustBindingFile is given without CExportDir, as is GoBindingLink if GoBindingFile is; the rest have defaults. Without any of CExportDir, GoBindingFile, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Execute only reads the callee, to check that it can be.
 type Options struct {
 	// GoCalleePackage is the Go package of the callee, a pattern as go build takes it.
 	GoCalleePackage string
@@ -61,8 +61,8 @@ type Options struct {
 	Stderr io.Writer
 }
 
-// Generate reads the callee, the package of opts.GoCalleePackage or the crate of opts.RustCalleeCrate, warning of what it skips, or the callee description of opts.CalleeDescriptionInput, and writes what opts asks for of it: its C export, its bindings and its callee description, or nothing.
-func Generate(opts *Options) error {
+// Execute reads the callee, the package of opts.GoCalleePackage or the crate of opts.RustCalleeCrate, warning of what it skips, or the callee description of opts.CalleeDescriptionInput, and writes what opts asks for of it: its C export, its bindings and its callee description, or nothing.
+func Execute(opts *Options) error {
 	inputs := 0
 	for _, input := range []string{opts.GoCalleePackage, opts.RustCalleeCrate, opts.CalleeDescriptionInput} {
 		if input != "" {
@@ -98,16 +98,16 @@ func Generate(opts *Options) error {
 		description, err = readCalleeDescription(opts.CalleeDescriptionInput)
 	case opts.RustCalleeCrate != "":
 		description, err = loadRust(opts.RustCalleeCrate, opts.CExportPrefix, warn)
+	case opts.GoCalleePackage != "":
+		description, err = loadGo(opts.GoCalleePackage, opts.CExportPrefix, warn)
 	default:
-		var pkgAPI *api
-		if pkgAPI, err = load(opts.GoCalleePackage, opts.CExportPrefix, warn); err == nil {
-			description = describe(pkgAPI)
-		}
+		// Not reached, as the check above lets through exactly one of them.
+		err = errors.New("no callee is given")
 	}
 	if err != nil {
 		return err
 	}
-	// Generated before anything is written, as it may be refused.
+	// The binding of Go is only generated here, and written below: it may be refused, as for a callee of Go or a name that cannot be a package's, and then no file is to be written.
 	var goBindingSrc []byte
 	if opts.GoBindingFile != "" {
 		if description.Callee.Language == "go" {

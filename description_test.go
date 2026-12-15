@@ -15,8 +15,7 @@ import (
 
 // TestCalleeDescriptionSurvivesJSON checks that the callee description of testdata/callee/go/fixture comes back the same from its JSON, and that the C export and the bindings generated from what comes back are the same.
 func TestCalleeDescriptionSurvivesJSON(t *testing.T) {
-	pkgAPI, _ := loadGoFixture(t)
-	description := describe(pkgAPI)
+	description, _ := loadGoFixture(t)
 	descriptionJSON, err := marshalCalleeDescription(description)
 	if err != nil {
 		t.Fatal(err)
@@ -49,8 +48,8 @@ func TestCalleeDescriptionSurvivesJSON(t *testing.T) {
 	}
 }
 
-// TestGenerateFromCalleeDescriptionFile checks that Generate writes the same files from the callee description that it writes of the fixture of each callee language as from the fixture itself.
-func TestGenerateFromCalleeDescriptionFile(t *testing.T) {
+// TestExecuteFromCalleeDescriptionFile checks that Execute writes the same files from the callee description that it writes of the fixture of each callee language as from the fixture itself.
+func TestExecuteFromCalleeDescriptionFile(t *testing.T) {
 	for language, test := range map[string]struct {
 		setCallee func(opts *Options)
 		cexport   []string
@@ -83,7 +82,7 @@ func TestGenerateFromCalleeDescriptionFile(t *testing.T) {
 			if language != "go" {
 				fromCallee.GoBindingFile = filepath.Join(dir, "callee", "fixture.go")
 			}
-			if err := Generate(&fromCallee); err != nil {
+			if err := Execute(&fromCallee); err != nil {
 				t.Fatal(err)
 			}
 			fromDescription := outputs("description")
@@ -91,7 +90,7 @@ func TestGenerateFromCalleeDescriptionFile(t *testing.T) {
 			if language != "go" {
 				fromDescription.GoBindingFile = filepath.Join(dir, "description", "fixture.go")
 			}
-			if err := Generate(&fromDescription); err != nil {
+			if err := Execute(&fromDescription); err != nil {
 				t.Fatal(err)
 			}
 			for _, name := range test.cexport {
@@ -114,9 +113,9 @@ func TestGenerateFromCalleeDescriptionFile(t *testing.T) {
 	}
 }
 
-// TestGenerateRefusesPrefixWithCalleeDescription checks that the prefix of the C functions is refused with a callee description, which has the C names already, rather than ignored.
-func TestGenerateRefusesPrefixWithCalleeDescription(t *testing.T) {
-	err := Generate(&Options{CalleeDescriptionInput: "fixture.json", CExportPrefix: "other"})
+// TestExecuteRefusesPrefixWithCalleeDescription checks that the prefix of the C functions is refused with a callee description, which has the C names already, rather than ignored.
+func TestExecuteRefusesPrefixWithCalleeDescription(t *testing.T) {
+	err := Execute(&Options{CalleeDescriptionInput: "fixture.json", CExportPrefix: "other"})
 	if err == nil || !strings.Contains(err.Error(), "prefix") {
 		t.Errorf("error %v, want one of the prefix", err)
 	}
@@ -164,8 +163,8 @@ func TestUnmarshalCalleeDescriptionRefusesWhatCannotBeGenerated(t *testing.T) {
 	}
 }
 
-// TestGenerateWithoutWorkingRustfmt checks that Generate leaves the binding of Rust as it is where the rustfmt on PATH does not run, as the one of rustup does not where the toolchain does not have the component.
-func TestGenerateWithoutWorkingRustfmt(t *testing.T) {
+// TestExecuteWithoutWorkingRustfmt checks that Execute leaves the binding of Rust as it is where the rustfmt on PATH does not run, as the one of rustup does not where the toolchain does not have the component.
+func TestExecuteWithoutWorkingRustfmt(t *testing.T) {
 	if runtime.GOOS == "windows" {
 		t.Skip("the rustfmt that fails is a shell script")
 	}
@@ -175,7 +174,7 @@ func TestGenerateWithoutWorkingRustfmt(t *testing.T) {
 	}
 	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
 	binding := filepath.Join(dir, "fixture.rs")
-	if err := Generate(&Options{GoCalleePackage: "./testdata/callee/go/fixture", RustBindingFile: binding, RustBindingLink: "fixture", Stderr: io.Discard}); err != nil {
+	if err := Execute(&Options{GoCalleePackage: "./testdata/callee/go/fixture", RustBindingFile: binding, RustBindingLink: "fixture", Stderr: io.Discard}); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := os.Stat(binding); err != nil {

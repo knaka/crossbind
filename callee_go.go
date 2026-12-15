@@ -13,8 +13,8 @@ import (
 
 // The extractor of a callee of Go, which reads the package with Go's own type checker into the model api.
 
-// load reads the package from its source and collects what can be bound, warning of what cannot.
-func load(pattern, prefix string, warn func(format string, args ...any)) (*api, error) {
+// loadGo reads the package that pattern names from its source and describes what can be bound of it, warning of what cannot. The C functions are prefixed with prefix, the name of the package by default.
+func loadGo(pattern, prefix string, warn func(format string, args ...any)) (*calleeDescription, error) {
 	config := &packages.Config{Mode: packages.NeedName | packages.NeedTypes | packages.NeedSyntax | packages.NeedTypesInfo}
 	pkgs, err := packages.Load(config, pattern)
 	if err != nil {
@@ -117,7 +117,7 @@ func load(pattern, prefix string, warn func(format string, args ...any)) (*api, 
 		// In the order of their names, as the functions are.
 		sort.Slice(handle.methods, func(i, j int) bool { return handle.methods[i].name < handle.methods[j].name })
 	}
-	return pkgAPI, nil
+	return describe(pkgAPI), nil
 }
 
 // collectDocs maps the declared objects of the package to their doc comments.

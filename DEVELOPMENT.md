@@ -47,7 +47,7 @@ The files are named by role, so that each language adds files of its own:
 | `caller_<language>.go` | The generator of the binding of a caller of the language |
 | `templates/` | The templates of the generated code: `cexport.*` and `binding.*` |
 | `description.go` | The callee description, which the extractors make and the generators read |
-| `crossbind.go` | `Generate`, which runs them |
+| `crossbind.go` | `Execute`, which runs them |
 | `cmd/crossbind` | The command |
 
 ## When you change something

@@ -72,7 +72,7 @@ func crossbindEntry(params *crossbindParams) (err error) {
 	if params.goBindingFile != "" && params.goBindingLink == "" && params.cexportDir == "" {
 		return errors.New("--go-binding-link-name is required with --go-binding-output but without --cexport-output-dir, as it defaults to the name of that directory")
 	}
-	return crossbind.Generate(&crossbind.Options{
+	return crossbind.Execute(&crossbind.Options{
 		GoCalleePackage:        params.goCalleePackage,
 		RustCalleeCrate:        params.rustCalleeCrate,
 		CalleeDescriptionInput: params.calleeDescriptionInput,

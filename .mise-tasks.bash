@@ -6,18 +6,23 @@ pushd "${BASH_SOURCE[0]%[/\\]*}" &>/dev/null || pushd . >/dev/null
   init_temp_dir
 popd >/dev/null || exit
 
-# Run Go tests.
+# [TestName...] Run the Go tests with the given names, or all of them if none are given.
 task_test() {
-  if test $# = 0
-  then
-    set -- ./...
-  fi
-  go test "$@"
+  local tests=
+  local delim=
+  local arg
+  for arg in "$@"
+  do
+    tests="$tests$delim$arg"
+    delim="|"
+  done
+  go test -v ${tests:+-run} ${tests:+"^($tests)$"} ./...
 }
 
-# Run application with debug information.
+# Run the application with debug information.
 task_run() {
-  local package=./cmd/mdpp/
+  local name="${PROJECT_DIR##*/}"
+  local package=./cmd/"$name"/
   local a_out="$TEMP_DIR/a.out$EXE_EXT"
   go build -gcflags='all=-N -l' -tags=debug,nop -o "$a_out" "$package"
   "$a_out" "$@"
@@ -26,7 +31,7 @@ task_run() {
 # Update documentation files.
 task_doc() {
   mdpp --in-place --allow-remote \
+    README.md \
     DEVELOPMENT.md \
-    CLAUDE.md \
     #nop
 }
