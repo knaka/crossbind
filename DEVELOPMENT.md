@@ -30,10 +30,10 @@ The bindings do not depend on Go itself. They depend only on the C functions of 
 ### The plan in short
 
 - Treat the C functions of the C export as a contract that every callee language follows: the C ABI contract below.
-- Split crossbind into extractors and generators. The extractor reads the callee and writes an intermediate description of its API (the API description). The generators write the C export and the bindings from that description.
+- Split crossbind into extractors and generators. The extractor reads the callee and writes an intermediate description of its API (the callee description). The generators write the C export and the bindings from that description.
 - Write all the extractors in Go, in the same program as the generators. Go reads packages of Go directly. For a crate of Rust and a module of Lean, it runs the toolchain of the user's environment, which only can read them, and reads the JSON that the toolchain writes: rustdoc's for Rust, and that of a small Lean script, kept inside crossbind, for Lean.
 - Keep all the generators, those of the C exports as well as those of the bindings, in Go, in one program. That way the templates and their helpers stay in one place.
-- Pass the API description from the extractors to the generators in memory.
+- Pass the callee description from the extractors to the generators in memory.
 
 ### The C ABI contract
 
@@ -59,7 +59,7 @@ Each callee language fits this contract as follows.
 | Panic | `recover` | `std::panic::catch_unwind` | Not catchable. `panic!` prints and returns the default value. |
 | Initialization | none; the Go runtime starts itself | none | required: the runtime and the module initializer |
 
-Lean adds one thing to the contract: an optional `<prefix>_init` C function. The binding calls it once, before the first call, if the API description says that the callee needs it. Go and Rust do not need it.
+Lean adds one thing to the contract: an optional `<prefix>_init` C function. The binding calls it once, before the first call, if the callee description says that the callee needs it. Go and Rust do not need it.
 
 ### Rust as a callee
 
@@ -102,7 +102,7 @@ Lean adds one thing to the contract: an optional `<prefix>_init` C function. The
 - *`&self` against `&mut self`.* The caller can call through a handle from anywhere, so the C export cannot prove the exclusive borrow that `&mut self` needs. It should hold the value in a `RefCell`, or a `Mutex` if the type is `Send`, and return an error when the borrow fails.
 - *Methods that take `self`.* These consume the handle. Bind them only when the binding can mark the handle as used up, or skip them at first.
 - *Results that borrow from the receiver* (`&str`, `&[u8]`, `&T`). Copy strings and bytes. Skip the others.
-- *`Send` and `Sync`.* rustdoc JSON shows whether a type implements them, as an auto-trait impl. The API description can carry that, so that a binding of Rust may make a handle `Send` when the value is. The bindings make every handle not `Send` now.
+- *`Send` and `Sync`.* rustdoc JSON shows whether a type implements them, as an auto-trait impl. The callee description can carry that, so that a binding of Rust may make a handle `Send` when the value is. The bindings make every handle not `Send` now.
 - *Not supported at first:* generics, traits, enums, `Option`, `async`.
 - *Linking.* A caller can link at most one Rust staticlib, as each one carries the standard library and the two would clash. The same holds for two c-archives of Go.
 
@@ -175,9 +175,9 @@ A function that is not in `IO` is bound as well, as one that cannot fail.
 - *Panics* of Lean are not errors, as the table of the contract says. Document this rather than work around it.
 - *Universe-polymorphic, implicit and instance arguments* are not supported, other than instance arguments that the extractor can fill in for a concrete type. Skip such functions at first.
 
-### The API description
+### The callee description
 
-The API description is the model `api` with the Go taken out. It describes only what crosses the C ABI, and the names that the generators need.
+The callee description is the model `api` with the Go taken out. It describes only what crosses the C ABI, and the names that the generators need.
 
 ```json
 {
@@ -218,6 +218,13 @@ The extractors are in the same program as the generators, and pass the descripti
 - It can be kept in the repository next to the generated code, to review changes of an API.
 - incbuild can check whether it is up to date, as it checks the other files.
 
+Two options deal with the file, one for each direction:
+
+- `--callee-description-output <file>` writes the description that the extractor gives. It goes with any callee option.
+- `--callee-description-input <file>` reads a description in place of a callee. It is one more of the callee options, of which exactly one is given.
+
+A single option whose meaning depended on whether a callee option is given would overwrite a file meant to be read, as soon as a callee option were left on the command line, and would hide from incbuild whether the file is an input or an output.
+
 ### Why the generators of the C exports stay in Go
 
 The generator of the C export of Rust writes Rust, and that of Lean writes Lean and C. They are still written in Go, with the other generators, for these reasons:
@@ -230,7 +237,7 @@ So crossbind is one command, written in Go, for every callee language. What read
 
 ### Options
 
-Each callee language names its callee in its own unit, so each has an option of its own, named with the language first, as the options of the bindings are: `--rust-binding-file`, `--lean-binding-file`. The option tells crossbind the language, so no option such as `--callee-language` is needed, and exactly one of them is given. `--help` lists the options of each language together, as it sorts them by name.
+Each callee language names its callee in its own unit, so each has an option of its own, named with the language first, as the options of the bindings are: `--rust-binding-output`, `--lean-binding-output`. The option tells crossbind the language, so no option such as `--callee-language` is needed, and exactly one of them is given. `--help` lists the options of each language together, as it sorts them by name.
 
 | Callee | Option | Value |
 | --- | --- | --- |
@@ -241,19 +248,19 @@ Each callee language names its callee in its own unit, so each has an option of 
 - In Cargo's terms, a package is what one `Cargo.toml` describes, and its library target is a crate. Only a library crate can be bound, so `crate` needs no `lib` before it.
 - A `lean_lib` is a grouping of Lake's configuration. `lake env` and `import` deal in module names, so the option names modules. The Lake project is the one of the current directory. `--lean-callee-project <dir>` can be added if another one has to be named.
 
-The C export is named by one option for every language, `--cexport-dir`, as its files differ by language: `main.go` for Go, a crate of `Cargo.toml` and `src/lib.rs` for Rust, and a `.lean` file with a `.c` file for Lean. The names of the files are fixed for each language. The directory holds only what crossbind writes. crossbind writes only those files and removes nothing else. Two points remain for the languages to come:
+The C export is named by one option for every language, `--cexport-output-dir`, as its files differ by language: `main.go` for Go, a crate of `Cargo.toml` and `src/lib.rs` for Rust, and a `.lean` file with a `.c` file for Lean. The names of the files are fixed for each language. The directory holds only what crossbind writes. crossbind writes only those files and removes nothing else. Two points remain for the languages to come:
 
 - For Rust, crossbind generates the `Cargo.toml` of the C export. A user may want to edit it, to make the crate a member of a workspace or to set its features. Either crossbind leaves an existing `Cargo.toml` as it is, or it takes what it needs from options.
 - For Lean, the path of the `.lean` file decides its module name, so the directory has to be under the `srcDir` of a `lean_lib`, and the fixed file name becomes the last part of the module name.
 
 ### Order of work
 
-1. **Define the API description in Go** as types with JSON tags.
+1. **Define the callee description in Go** as types with JSON tags.
    - Make the binding generators read only it, and have `load` convert its model into it.
    - The generated files must stay byte-identical. Check this with the tests.
 2. **Move the Go-only parts into `source`.**
    - Make the C export of Go read them from there.
-   - Add an option to write the description as JSON, and one to read it instead of a package.
+   - Add `--callee-description-output`, to write the description as JSON, and `--callee-description-input`, to read it instead of a package.
    - Test a round trip through the file.
 3. **Add Rust.**
    - The extractor in Go, which runs `cargo +nightly-<date> rustdoc` and reads its JSON.
