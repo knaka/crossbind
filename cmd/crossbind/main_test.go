@@ -23,3 +23,19 @@ func TestCrossbindEntryWithoutArgs(t *testing.T) {
 		t.Errorf("wrote stdout %q, stderr %q", stdout.String(), stderr.String())
 	}
 }
+
+// TestVersionString checks that the version that GoReleaser sets is shown without the leading "v", and that a build without one still shows something.
+func TestVersionString(t *testing.T) {
+	original := version
+	t.Cleanup(func() { version = original })
+	for _, v := range []string{"0.9.1", "v0.9.1"} {
+		version = v
+		if got := versionString(); got != "0.9.1" {
+			t.Errorf("version %q is shown as %q, want %q", v, got, "0.9.1")
+		}
+	}
+	version = ""
+	if versionString() == "" {
+		t.Error("no version is shown without the one of GoReleaser")
+	}
+}

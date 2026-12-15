@@ -8,6 +8,7 @@
 //	    [--rust-binding-output <file> [--rust-binding-link-name <name>]]
 //	    [--lean-binding-output <file> [--lean-binding-c-output <file>] [--lean-binding-namespace <namespace>]]
 //	    [--callee-description-output <file>]
+//	crossbind --version
 package main
 
 import (
@@ -15,6 +16,8 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"runtime/debug"
+	"strings"
 
 	"github.com/knaka/crossbind"
 
@@ -22,6 +25,20 @@ import (
 )
 
 var appID = "crossbind"
+
+// version is the version of the release, as 0.9.1, which GoReleaser sets with -ldflags "-X main.version=...". It is empty in other builds.
+var version string
+
+// versionString returns the version to show: the one that GoReleaser set, or else the one that the go command recorded, as go install does with @latest, both without the leading "v".
+func versionString() string {
+	if version != "" {
+		return strings.TrimPrefix(version, "v")
+	}
+	if info, ok := debug.ReadBuildInfo(); ok && info.Main.Version != "" {
+		return strings.TrimPrefix(info.Main.Version, "v")
+	}
+	return "(unknown)"
+}
 
 type crossbindParams struct {
 	exeName string
@@ -100,6 +117,8 @@ func main() {
 	}
 	var shouldPrintHelp bool
 	pflag.BoolVarP(&shouldPrintHelp, "help", "h", false, "show help")
+	var shouldPrintVersion bool
+	pflag.BoolVar(&shouldPrintVersion, "version", false, "show the version")
 
 	pflag.Usage = func() {
 		fmt.Fprintf(os.Stderr, "Usage: %s (--go-callee-package <pattern> | --rust-callee-crate <dir> | --callee-description-input <file>) [flags]\n\nFlags:\n", appID)
@@ -124,6 +143,10 @@ func main() {
 	params.args = pflag.Args()
 	if shouldPrintHelp {
 		pflag.Usage()
+		return
+	}
+	if shouldPrintVersion {
+		fmt.Printf("%s %s\n", appID, versionString())
 		return
 	}
 	err := crossbindEntry(&params)

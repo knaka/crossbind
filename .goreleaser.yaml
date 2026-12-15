@@ -45,8 +45,8 @@ changelog:
   sort: asc
   filters:
     exclude:
-      - "^docs:"
-      - "^test:"
+      # What users of the command do not notice, with or without a scope or a description. Breaking changes, marked with "!", are kept.
+      - '^(build|chore|ci|docs|refactor|style|test)(\(.+\))?(:|$)'
 
 release:
   footer: >-
