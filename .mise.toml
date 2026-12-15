@@ -15,6 +15,10 @@ auto = true
 MISE_BIN = "{{ mise_bin }}"
 MISE_PID = "{{ mise_pid }}"
 
+CSV_AVAILABLE_APP_ENVS = "test,development,staging,production,release"
+DEFAULT_APP_ENV = "development"
+CSV_CRITICAL_APP_ENVS = "production"
+
 # elan's default home, shared by all projects, which holds elan and its Lean toolchains.
 ELAN_HOME = "$HOME/.elan"
 # To install elan and its Lean toolchains per project instead:

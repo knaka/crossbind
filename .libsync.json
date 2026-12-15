@@ -12,6 +12,7 @@
         ".lib/app-env.sh",
         ".lib/build.sh",
         ".lib/cui.sh",
+        ".lib/datetime.sh",
         ".lib/docker.bash",
         ".lib/ip.sh",
         ".lib/utils.sh",
