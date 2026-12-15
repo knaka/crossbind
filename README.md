@@ -34,7 +34,7 @@ The package is read from source and type-checked with `golang.org/x/tools/go/pac
 
 - Go, which `crossbind` uses to load the package, and to build the C export into a static library.
 - For a library in Rust: rustup, with the toolchain `nightly-2026-12-01`, as only nightly writes the JSON of rustdoc that crossbind reads, and a stable toolchain, Rust 1.82 or later, to build the C export.
-- For a caller in Rust: Rust 1.82 or later. `rustfmt` is optional. If it is on `PATH`, the binding is formatted with it. Otherwise the binding is laid out like rustfmt output, except for long lines.
+- For a caller in Rust: Rust 1.82 or later. `rustfmt` is optional. If it is on `PATH` and runs, the binding is formatted with it. Otherwise the binding is laid out like rustfmt output, except for long lines.
 - For a caller in Lean: Lean 4 with Lake. The binding was tested with Lean v4.36.0.
 
 ### Platforms

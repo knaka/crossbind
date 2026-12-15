@@ -105,7 +105,8 @@ func Generate(opts *Options) error {
 	}
 	// As openrpcgen does: the Rust code is laid out close to rustfmt's, and finished by it where it is at hand.
 	formatRust := func(path string) error {
-		if _, err := exec.LookPath("rustfmt"); err != nil {
+		// Run rather than only looked up: rustup puts a rustfmt on PATH that fails where the toolchain does not have the component.
+		if err := exec.Command("rustfmt", "--version").Run(); err != nil {
 			return nil
 		}
 		rustfmt := exec.Command("rustfmt", "--edition", "2021", path)

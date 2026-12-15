@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"runtime"
 	"strings"
 	"testing"
 )
@@ -151,5 +152,24 @@ func TestUnmarshalCalleeDescriptionRefusesWhatCannotBeGenerated(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), test.wantError) {
 			t.Errorf("%s: error %v, want one with %q", name, err, test.wantError)
 		}
+	}
+}
+
+// TestGenerateWithoutWorkingRustfmt checks that Generate leaves the binding of Rust as it is where the rustfmt on PATH does not run, as the one of rustup does not where the toolchain does not have the component.
+func TestGenerateWithoutWorkingRustfmt(t *testing.T) {
+	if runtime.GOOS == "windows" {
+		t.Skip("the rustfmt that fails is a shell script")
+	}
+	dir := t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "rustfmt"), []byte("#!/bin/sh\nexit 1\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", dir+string(os.PathListSeparator)+os.Getenv("PATH"))
+	binding := filepath.Join(dir, "fixture.rs")
+	if err := Generate(&Options{GoCalleePackage: "./testdata/callee/go/fixture", RustBindingFile: binding, RustBindingLink: "fixture", Stderr: io.Discard}); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := os.Stat(binding); err != nil {
+		t.Error(err)
 	}
 }
