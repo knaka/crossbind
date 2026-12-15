@@ -65,6 +65,15 @@ On Windows, a caller of a library in Go needs more:
 go install github.com/knaka/crossbind/cmd/crossbind@latest
 ```
 
+Or, to install it for a project with [mise](https://mise.jdx.dev/), add it to `mise.toml` and run `mise install`:
+
+```toml
+[tools]
+"packslip:github.com/knaka/crossbind" = "latest"
+```
+
+The [packslip backend](https://mise.jdx.dev/dev-tools/backends/packslip.html) downloads the binary of the [release](https://github.com/knaka/crossbind/releases) and verifies its signature. There are binaries for Linux and macOS on x86-64 and Arm64, and for Windows on x86-64. By default, mise passes over a release for its first 24 hours with `"latest"`; give the version, as `"0.9.1"`, to install it earlier.
+
 ### Example
 
 Take a Go package:
