@@ -16,7 +16,7 @@ func TestCrossbindEntryWithoutArgs(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	if want := "--go-callee-package and --cexport-dir are required"; err.Error() != want {
+	if want := "--go-callee-package and --cexport-output-dir are required"; err.Error() != want {
 		t.Errorf("error %q, want %q", err, want)
 	}
 	if stdout.Len() > 0 || stderr.Len() > 0 {
