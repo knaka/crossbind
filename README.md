@@ -15,7 +15,7 @@ Calls go through the C ABI, but neither the library nor the program sees it: the
 | Rust | Go, Lean 4 | Experimental; Lean 4 [not on Windows yet](#platforms) |
 | Lean 4 | — | Planned |
 
-crossbind is written in Go. It reads a library of Go with Go's own type checker. A library of Rust is read by the rustdoc of your environment, which crossbind runs, and one of Lean is to be read by Lean, with a small script that crossbind carries. See [DEVELOPMENT.md](DEVELOPMENT.md).
+crossbind is written in Go. It reads a library of Go with Go's own type checker. A library of Rust is read by the rustdoc of your environment, which crossbind runs, and one of Lean is to be read by Lean, with a small script that crossbind carries. How it works and why is in [docs/design.md](docs/design.md), and how to build and test it in [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Terms
 
