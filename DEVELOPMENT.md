@@ -196,7 +196,7 @@ The callee description is the model `api` with the Go taken out. It describes on
      "results": [{"kind": "handle", "handle": "Document"}],
      "returnsError": true}
   ],
-  "source": {}
+  "cexport": {"import": "github.com/knaka/src/go/gmast"}
 }
 ```
 
@@ -206,14 +206,14 @@ The callee description is the model `api` with the Go taken out. It describes on
 - **Names.** `name` is the name as the callee spells it: `PascalCase` in Go, `snake_case` in Rust, `lowerCamelCase` in Lean.
   - The binding generators convert it, so `rustName` and `leanName` have to split words at both case changes and underscores.
   - `cName` is given in the description, so that no generator derives the C names on its own.
-- **`source`.** This holds what only the generator of the C export of the callee's language needs.
-  - For Go: whether a handle is of `T` or `*T`, and the import path.
-  - For Rust: the paths of types and functions, the kind of receiver (`&self`, `&mut self`), and whether an argument is `&str` or `String`.
+- **`cexport`.** This holds what only the generator of the C export of the callee's language needs. It is named after what reads it, so that it is plain that the binding generators never read it.
+  - It is not only at the top: an object of the description may have one of its own, as a function, a parameter or a type does. A handle of `*T` in Go, for example, is `{"kind": "handle", "handle": "Counter", "cexport": {"pointer": true}}`.
+  - For Go: the import path, at the top, and whether a handle is of `T` or `*T`, on each type.
+  - For Rust: the paths of types and functions, the kind of receiver (`&self`, `&mut self`) on each method, and whether an argument is `&str` or `String` on each parameter.
   - For Lean: the full constant names, whether a function is in `IO`, and the module initializer.
-  - The binding generators never read it.
 - **`windowsMaxStackSize`.** The largest stack, in bytes, that a thread may have to call the C export on Windows, as the runtime of the callee requires: 64 MiB for Go, which refuses larger ones. The binding of Lean makes the stack of `main` smaller to fit it. Left out for no limit.
 - **Version.** `version` changes whenever the format changes incompatibly, and the generators refuse a version they do not know.
-- **What is implemented.** The types are in `description.go`, and `describe` makes the description from the model `api`. `init` and `source` are not there yet: they are added with the steps that need them, and a description without them reads as one with `init` false and an empty `source`.
+- **What is implemented.** The types are in `description.go`, and `describe` makes the description from the model `api`. `init` and `cexport` are not there yet: they are added with the steps that need them, and a description without them reads as one with `init` false and no `cexport`.
 
 The extractors are in the same program as the generators, and pass the description in memory. crossbind can also write it to a JSON file with an option, for these uses:
 
@@ -269,7 +269,7 @@ The C export is named by one option for every language, `--cexport-output-dir`, 
 1. **Define the callee description in Go** as types with JSON tags.
    - Make the binding generators read only it, and have `load` convert its model into it.
    - The generated files must stay byte-identical. Check this with the tests.
-2. **Move the Go-only parts into `source`.**
+2. **Move the Go-only parts into `cexport`.**
    - Make the C export of Go read them from there.
    - Add `--callee-description-input`, to read the description instead of a package, refusing a version it does not know. `--callee-description-output`, which writes it as JSON, came with step 1.
    - Test a round trip through the file.
