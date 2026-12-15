@@ -77,32 +77,32 @@ const (
 	kindCallback
 )
 
-// scalar is how a basic type of Go goes across: as cexportType in the C export, whose C functions cgo declares with its own names, cType in the callbacks, and rustType in Rust.
+// scalar is how a basic type of Go goes across: as the scalar of the callee description named name, by its width, and as goType in Go.
 type scalar struct {
-	goType, cexportType, cType, rustType string
+	goType, name string
 }
 
 var scalars = map[types.BasicKind]scalar{
-	types.Bool:    {"bool", "bool", "bool", "bool"},
-	types.Int:     {"int", "int64", "int64_t", "i64"},
-	types.Int8:    {"int8", "int8", "int8_t", "i8"},
-	types.Int16:   {"int16", "int16", "int16_t", "i16"},
-	types.Int32:   {"int32", "int32", "int32_t", "i32"},
-	types.Int64:   {"int64", "int64", "int64_t", "i64"},
-	types.Uint:    {"uint", "uint64", "uint64_t", "u64"},
-	types.Uint8:   {"uint8", "uint8", "uint8_t", "u8"},
-	types.Uint16:  {"uint16", "uint16", "uint16_t", "u16"},
-	types.Uint32:  {"uint32", "uint32", "uint32_t", "u32"},
-	types.Uint64:  {"uint64", "uint64", "uint64_t", "u64"},
-	types.Uintptr: {"uintptr", "uint64", "uint64_t", "u64"},
-	types.Float32: {"float32", "float32", "float", "f32"},
-	types.Float64: {"float64", "float64", "double", "f64"},
+	types.Bool:    {"bool", "bool"},
+	types.Int:     {"int", "i64"},
+	types.Int8:    {"int8", "i8"},
+	types.Int16:   {"int16", "i16"},
+	types.Int32:   {"int32", "i32"},
+	types.Int64:   {"int64", "i64"},
+	types.Uint:    {"uint", "u64"},
+	types.Uint8:   {"uint8", "u8"},
+	types.Uint16:  {"uint16", "u16"},
+	types.Uint32:  {"uint32", "u32"},
+	types.Uint64:  {"uint64", "u64"},
+	types.Uintptr: {"uintptr", "u64"},
+	types.Float32: {"float32", "f32"},
+	types.Float64: {"float64", "f64"},
 }
 
 // valueType is how a value of a Go type crosses to the caller: its kind, and what the kind needs to know.
 type valueType struct {
 	kind kind
-	// scalar is the types of a kindScalar.
+	// scalar is the scalar of a kindScalar.
 	scalar scalar
 	// handle is the handle type of a kindHandle.
 	handle *handleType

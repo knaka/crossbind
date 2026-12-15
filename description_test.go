@@ -2,14 +2,17 @@ package crossbind
 
 import (
 	"bytes"
-	"encoding/json"
+	"io"
+	"os"
+	"path/filepath"
 	"reflect"
+	"strings"
 	"testing"
 )
 
 // The tests of the callee description, whatever the language of the callee.
 
-// TestCalleeDescriptionSurvivesJSON checks that the callee description of testdata/callee/go/fixture comes back the same from its JSON, and that the bindings generated from what comes back are the same.
+// TestCalleeDescriptionSurvivesJSON checks that the callee description of testdata/callee/go/fixture comes back the same from its JSON, and that the C export and the bindings generated from what comes back are the same.
 func TestCalleeDescriptionSurvivesJSON(t *testing.T) {
 	pkgAPI, _ := loadGoFixture(t)
 	description := describe(pkgAPI)
@@ -17,19 +20,120 @@ func TestCalleeDescriptionSurvivesJSON(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	var decoded calleeDescription
-	if err := json.Unmarshal(descriptionJSON, &decoded); err != nil {
+	decoded, err := unmarshalCalleeDescription(descriptionJSON)
+	if err != nil {
 		t.Fatal(err)
 	}
-	if !reflect.DeepEqual(&decoded, description) {
-		t.Errorf("decoded %+v\nwant    %+v", decoded, *description)
+	if !reflect.DeepEqual(decoded, description) {
+		t.Errorf("decoded %+v\nwant    %+v", *decoded, *description)
 	}
-	if !bytes.Equal(generateRustBinding(&decoded, "fixture"), generateRustBinding(description, "fixture")) {
+	decodedCExport, err := generateCExport(decoded)
+	if err != nil {
+		t.Fatal(err)
+	}
+	cexport, err := generateCExport(description)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !bytes.Equal(decodedCExport, cexport) {
+		t.Error("the C export differs")
+	}
+	if !bytes.Equal(generateRustBinding(decoded, "fixture"), generateRustBinding(description, "fixture")) {
 		t.Error("the binding of Rust differs")
 	}
-	decodedLean, decodedGlue := generateLeanBinding(&decoded, "Fixture")
+	decodedLean, decodedGlue := generateLeanBinding(decoded, "Fixture")
 	lean, glue := generateLeanBinding(description, "Fixture")
 	if !bytes.Equal(decodedLean, lean) || !bytes.Equal(decodedGlue, glue) {
 		t.Error("the binding of Lean differs")
+	}
+}
+
+// TestGenerateFromCalleeDescriptionFile checks that Generate writes the same files from the callee description that it writes of testdata/callee/go/fixture as from the fixture itself.
+func TestGenerateFromCalleeDescriptionFile(t *testing.T) {
+	dir := t.TempDir()
+	// outputs are the options of the outputs, all of them, to the directory out.
+	outputs := func(out string) Options {
+		return Options{
+			CExportDir:      filepath.Join(dir, out, "cexport"),
+			RustBindingFile: filepath.Join(dir, out, "fixture.rs"),
+			RustBindingLink: "fixture",
+			LeanBindingFile: filepath.Join(dir, out, "Fixture.lean"),
+			Stderr:          io.Discard,
+		}
+	}
+	descriptionFile := filepath.Join(dir, "fixture.json")
+	fromPackage := outputs("package")
+	fromPackage.GoCalleePackage = "./testdata/callee/go/fixture"
+	fromPackage.CalleeDescriptionOutput = descriptionFile
+	if err := Generate(&fromPackage); err != nil {
+		t.Fatal(err)
+	}
+	fromDescription := outputs("description")
+	fromDescription.CalleeDescriptionInput = descriptionFile
+	if err := Generate(&fromDescription); err != nil {
+		t.Fatal(err)
+	}
+	for _, name := range []string{"cexport/main.go", "fixture.rs", "Fixture.lean", "Fixture.c"} {
+		want, err := os.ReadFile(filepath.Join(dir, "package", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		got, err := os.ReadFile(filepath.Join(dir, "description", name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if !bytes.Equal(got, want) {
+			t.Errorf("%s from the description differs from the one from the package", name)
+		}
+	}
+}
+
+// TestGenerateRefusesPrefixWithCalleeDescription checks that the prefix of the C functions is refused with a callee description, which has the C names already, rather than ignored.
+func TestGenerateRefusesPrefixWithCalleeDescription(t *testing.T) {
+	err := Generate(&Options{CalleeDescriptionInput: "fixture.json", CExportPrefix: "other"})
+	if err == nil || !strings.Contains(err.Error(), "prefix") {
+		t.Errorf("error %v, want one of the prefix", err)
+	}
+}
+
+// TestUnmarshalCalleeDescriptionRefusesWhatCannotBeGenerated checks that a callee description is refused if it is of another version, has a field that is not known, or has a type that the generators could not write code of.
+func TestUnmarshalCalleeDescriptionRefusesWhatCannotBeGenerated(t *testing.T) {
+	// valid is a description with a handle type and a function, in which each case replaces the text of the function.
+	const valid = `{"version": 1, "callee": {"language": "go", "package": "example.com/p", "name": "p"}, "prefix": "p",
+		"handles": [{"name": "T", "cName": "p_T", "fields": [], "methods": []}],
+		"funcs": [FUNC]}`
+	if _, err := unmarshalCalleeDescription([]byte(strings.Replace(valid, "FUNC", `{"name": "F", "cName": "p_F", "params": [], "results": [{"kind": "handle", "handle": "T"}], "returnsError": false}`, 1))); err != nil {
+		t.Fatalf("the valid description is refused: %v", err)
+	}
+	for name, test := range map[string]struct{ description, wantError string }{
+		"another version": {
+			strings.Replace(strings.Replace(valid, `"version": 1`, `"version": 2`, 1), "FUNC", "", 1),
+			"version 2",
+		},
+		"an unknown field": {
+			strings.Replace(valid, "FUNC", `{"name": "F", "cName": "p_F", "params": [], "results": [], "returnsError": false, "init": true}`, 1),
+			`unknown field "init"`,
+		},
+		"an unknown scalar": {
+			strings.Replace(valid, "FUNC", `{"name": "F", "cName": "p_F", "params": [], "results": [{"kind": "scalar", "scalar": "i128"}], "returnsError": false}`, 1),
+			`unknown scalar "i128"`,
+		},
+		"an unknown handle type": {
+			strings.Replace(valid, "FUNC", `{"name": "F", "cName": "p_F", "params": [], "results": [{"kind": "handle", "handle": "U"}], "returnsError": false}`, 1),
+			`unknown handle type "U"`,
+		},
+		"a callback as a result": {
+			strings.Replace(valid, "FUNC", `{"name": "F", "cName": "p_F", "params": [], "results": [{"kind": "callback"}], "returnsError": false}`, 1),
+			"a callback is only a parameter",
+		},
+		"a function without a C name": {
+			strings.Replace(valid, "FUNC", `{"name": "F", "params": [], "results": [], "returnsError": false}`, 1),
+			"no C name",
+		},
+	} {
+		_, err := unmarshalCalleeDescription([]byte(test.description))
+		if err == nil || !strings.Contains(err.Error(), test.wantError) {
+			t.Errorf("%s: error %v, want one with %q", name, err, test.wantError)
+		}
 	}
 }

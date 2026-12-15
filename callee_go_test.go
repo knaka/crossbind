@@ -50,37 +50,38 @@ func TestLoadBindsWhatItSupportsAndSkipsTheRest(t *testing.T) {
 	}
 }
 
-// buildGoFixtureCExport generates the C export of testdata/callee/go/fixture and builds it into the static library libfixture.a in the directory out, returning what is bound of the fixture.
-func buildGoFixtureCExport(t *testing.T, out string) *api {
+// buildGoFixtureCExport generates the C export of testdata/callee/go/fixture and builds it into the static library libfixture.a in the directory out, returning the callee description of the fixture.
+func buildGoFixtureCExport(t *testing.T, out string) *calleeDescription {
 	t.Helper()
 	pkgAPI, _ := loadGoFixture(t)
+	description := describe(pkgAPI)
 	// Inside the module, so that the C export can import the fixture.
 	cexportDir, err := os.MkdirTemp(filepath.Join("testdata", "callee", "go"), "cexport-")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(cexportDir) })
-	cexportSrc, err := generateCExport(pkgAPI)
+	cexportSrc, err := generateCExport(description)
 	if err != nil {
 		t.Fatal(err)
 	}
 	writeTestFile(t, filepath.Join(cexportDir, "main.go"), cexportSrc)
 	runCommand(t, "", "go", "build", "-buildmode=c-archive", "-o", filepath.Join(out, "libfixture.a"), "./"+filepath.ToSlash(cexportDir))
-	return pkgAPI
+	return description
 }
 
 // TestGoCalleeWithRustCaller links the C export of testdata/callee/go/fixture with the caller of Rust, and runs it.
 func TestGoCalleeWithRustCaller(t *testing.T) {
 	rustc := lookTool(t, "rustc")
 	out := t.TempDir()
-	pkgAPI := buildGoFixtureCExport(t, out)
-	checkCaller(t, buildRustCaller(t, rustc, out, describe(pkgAPI)))
+	description := buildGoFixtureCExport(t, out)
+	checkCaller(t, buildRustCaller(t, rustc, out, description))
 }
 
 // TestGoCalleeWithLeanCaller links the C export of testdata/callee/go/fixture with the caller of Lean, and runs it.
 func TestGoCalleeWithLeanCaller(t *testing.T) {
 	lake := lookTool(t, "lake")
 	out := t.TempDir()
-	pkgAPI := buildGoFixtureCExport(t, out)
-	checkCaller(t, buildLeanCaller(t, lake, out, describe(pkgAPI)))
+	description := buildGoFixtureCExport(t, out)
+	checkCaller(t, buildLeanCaller(t, lake, out, description))
 }

@@ -26,11 +26,13 @@ import (
 	"unicode"
 )
 
-// Options tells Generate what to bind and where to write it. GoCalleePackage is required, and RustBindingLink if RustBindingFile is given without CExportDir; the rest have defaults. Without any of CExportDir, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
+// Options tells Generate what to bind and where to write it. Exactly one of GoCalleePackage and CalleeDescriptionInput is required, and RustBindingLink if RustBindingFile is given without CExportDir; the rest have defaults. Without any of CExportDir, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
 type Options struct {
 	// GoCalleePackage is the Go package of the callee, a pattern as go build takes it.
 	GoCalleePackage string
-	// CExportPrefix is the prefix of the C functions of the C export, the package name by default.
+	// CalleeDescriptionInput is a file of a callee description, as CalleeDescriptionOutput writes it, to read in place of a callee.
+	CalleeDescriptionInput string
+	// CExportPrefix is the prefix of the C functions of the C export, the package name by default. Not with CalleeDescriptionInput, which has the C names already.
 	CExportPrefix string
 	// CExportDir is the directory to write the C export to, which holds only what crossbind writes: for a callee of Go, main.go, a main package of its own. None if empty.
 	CExportDir string
@@ -50,10 +52,13 @@ type Options struct {
 	Stderr io.Writer
 }
 
-// Generate reads the package of opts.GoCalleePackage, warning of what it skips, and writes what opts asks for of it: its C export, its bindings and its callee description, or nothing.
+// Generate reads the callee, the package of opts.GoCalleePackage, warning of what it skips, or the callee description of opts.CalleeDescriptionInput, and writes what opts asks for of it: its C export, its bindings and its callee description, or nothing.
 func Generate(opts *Options) error {
-	if opts.GoCalleePackage == "" {
-		return errors.New("the callee package is required")
+	if (opts.GoCalleePackage == "") == (opts.CalleeDescriptionInput == "") {
+		return errors.New("exactly one of the callee package and the file of a callee description is required")
+	}
+	if opts.CalleeDescriptionInput != "" && opts.CExportPrefix != "" {
+		return errors.New("the prefix of the C functions cannot be given with a callee description, which has the C names already")
 	}
 	if opts.RustBindingFile != "" && opts.RustBindingLink == "" && opts.CExportDir == "" {
 		return errors.New("the name of the library that the binding of Rust links is required without the directory of the C export, whose name it defaults to")
@@ -62,13 +67,21 @@ func Generate(opts *Options) error {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
-	pkgAPI, err := load(opts.GoCalleePackage, opts.CExportPrefix, func(format string, args ...any) {
-		fmt.Fprintf(stderr, "crossbind: "+format+"\n", args...)
-	})
-	if err != nil {
-		return err
+	var description *calleeDescription
+	if opts.CalleeDescriptionInput != "" {
+		var err error
+		if description, err = readCalleeDescription(opts.CalleeDescriptionInput); err != nil {
+			return err
+		}
+	} else {
+		pkgAPI, err := load(opts.GoCalleePackage, opts.CExportPrefix, func(format string, args ...any) {
+			fmt.Fprintf(stderr, "crossbind: "+format+"\n", args...)
+		})
+		if err != nil {
+			return err
+		}
+		description = describe(pkgAPI)
 	}
-	description := describe(pkgAPI)
 	if opts.CalleeDescriptionOutput != "" {
 		descriptionJSON, err := marshalCalleeDescription(description)
 		if err != nil {
@@ -79,7 +92,10 @@ func Generate(opts *Options) error {
 		}
 	}
 	if opts.CExportDir != "" {
-		cexportSrc, err := generateCExport(pkgAPI)
+		if description.Callee.Language != "go" {
+			return fmt.Errorf("no C export can be generated for a callee of %q", description.Callee.Language)
+		}
+		cexportSrc, err := generateCExport(description)
 		if err != nil {
 			return err
 		}

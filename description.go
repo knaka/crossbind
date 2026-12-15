@@ -3,6 +3,9 @@ package crossbind
 import (
 	"bytes"
 	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
 )
 
 // The callee description: what the binding generators read of a callee, whatever its language. It holds only what crosses the C ABI, and the names that the generators need, and can be written as JSON.
@@ -90,6 +93,16 @@ type describedType struct {
 	Handle string `json:"handle,omitempty"`
 	// Params are the parameters of the kind callback.
 	Params []describedType `json:"params,omitempty"`
+	// CExport is what only the generator of the C export of the callee's language needs of the type, if anything.
+	CExport *describedTypeCExport `json:"cexport,omitempty"`
+}
+
+// describedTypeCExport is what only the generator of the C export of the callee's language needs of a type.
+type describedTypeCExport struct {
+	// Pointer tells, for Go, that a handle is of *T rather than of T.
+	Pointer bool `json:"pointer,omitempty"`
+	// GoType is, for Go, the type of a scalar where it is not the one of its width, as int is not int64.
+	GoType string `json:"goType,omitempty"`
 }
 
 // cScalarTypes are the C types of the scalars, keyed by their names.
@@ -157,7 +170,7 @@ func describeFunction(boundFunc *function, prefix string) describedFunction {
 	return described
 }
 
-// describeType describes how a value of the type boundType crosses the C ABI. The Rust type of a scalar is the name of its width.
+// describeType describes how a value of the type boundType crosses the C ABI.
 func describeType(boundType valueType) describedType {
 	switch boundType.kind {
 	case kindString:
@@ -165,7 +178,11 @@ func describeType(boundType valueType) describedType {
 	case kindBytes:
 		return describedType{Kind: describedBytes}
 	case kindHandle:
-		return describedType{Kind: describedHandleOf, Handle: boundType.handle.name}
+		described := describedType{Kind: describedHandleOf, Handle: boundType.handle.name}
+		if boundType.pointer {
+			described.CExport = &describedTypeCExport{Pointer: true}
+		}
+		return described
 	case kindCallback:
 		described := describedType{Kind: describedCallback}
 		for _, callbackParamType := range boundType.callbackParams {
@@ -173,7 +190,11 @@ func describeType(boundType valueType) describedType {
 		}
 		return described
 	default:
-		return describedType{Kind: describedScalar, Scalar: boundType.scalar.rustType}
+		described := describedType{Kind: describedScalar, Scalar: boundType.scalar.name}
+		if boundType.scalar.goType != goScalarTypes[boundType.scalar.name] {
+			described.CExport = &describedTypeCExport{GoType: boundType.scalar.goType}
+		}
+		return described
 	}
 }
 
@@ -187,4 +208,126 @@ func marshalCalleeDescription(description *calleeDescription) ([]byte, error) {
 		return nil, err
 	}
 	return out.Bytes(), nil
+}
+
+// readCalleeDescription reads the callee description in the file at path, as marshalCalleeDescription writes it, refusing one of another version, with fields that it does not know, or that the generators could not write code of.
+func readCalleeDescription(path string) (*calleeDescription, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	description, err := unmarshalCalleeDescription(data)
+	if err != nil {
+		return nil, fmt.Errorf("reading the callee description %s: %w", path, err)
+	}
+	return description, nil
+}
+
+// unmarshalCalleeDescription reads a callee description from its JSON, as readCalleeDescription does.
+func unmarshalCalleeDescription(data []byte) (*calleeDescription, error) {
+	decoder := json.NewDecoder(bytes.NewReader(data))
+	// A field that is not known is refused rather than ignored, as it may be one that a newer version added, or a mistake of an edit.
+	decoder.DisallowUnknownFields()
+	var description calleeDescription
+	if err := decoder.Decode(&description); err != nil {
+		return nil, err
+	}
+	if description.Version != calleeDescriptionVersion {
+		return nil, fmt.Errorf("version %d is not supported, only %d", description.Version, calleeDescriptionVersion)
+	}
+	if err := description.validate(); err != nil {
+		return nil, err
+	}
+	return &description, nil
+}
+
+// validate checks that the generators can write code of description: that it names the callee and its C functions, and that its types are of the kinds and the scalars that they know, refer to handle types that it has, and have callbacks only where they can be.
+func (description *calleeDescription) validate() error {
+	if description.Callee.Language == "" || description.Callee.Name == "" || description.Prefix == "" {
+		return errors.New("the language and the name of the callee and the prefix are required")
+	}
+	handles := map[string]bool{}
+	for _, handle := range description.Handles {
+		if handle.Name == "" || handle.CName == "" {
+			return errors.New("a handle type without a name or a C name")
+		}
+		if handles[handle.Name] {
+			return fmt.Errorf("handle type %s: given twice", handle.Name)
+		}
+		handles[handle.Name] = true
+	}
+	for _, boundFunc := range description.Funcs {
+		if err := boundFunc.validate(handles); err != nil {
+			return fmt.Errorf("func %s: %w", boundFunc.Name, err)
+		}
+	}
+	for _, handle := range description.Handles {
+		for _, boundField := range handle.Fields {
+			if boundField.Name == "" || boundField.CName == "" {
+				return fmt.Errorf("handle type %s: a field without a name or a C name", handle.Name)
+			}
+			if err := boundField.Type.validate(handles, false); err != nil {
+				return fmt.Errorf("field %s.%s: %w", handle.Name, boundField.Name, err)
+			}
+		}
+		for _, method := range handle.Methods {
+			if err := method.validate(handles); err != nil {
+				return fmt.Errorf("method %s.%s: %w", handle.Name, method.Name, err)
+			}
+		}
+	}
+	return nil
+}
+
+// validate checks a function, whose handle types are to be among handles.
+func (boundFunc describedFunction) validate(handles map[string]bool) error {
+	if boundFunc.Name == "" || boundFunc.CName == "" {
+		return errors.New("no name or no C name")
+	}
+	for i, boundParam := range boundFunc.Params {
+		if boundParam.Name == "" {
+			return fmt.Errorf("parameter %d: no name", i)
+		}
+		// A parameter may be a callback.
+		if err := boundParam.Type.validate(handles, true); err != nil {
+			return fmt.Errorf("parameter %s: %w", boundParam.Name, err)
+		}
+	}
+	for i, resultType := range boundFunc.Results {
+		if err := resultType.validate(handles, false); err != nil {
+			return fmt.Errorf("result %d: %w", i, err)
+		}
+	}
+	return nil
+}
+
+// validate checks a type, whose handle type is to be among handles. callbackOK tells whether it may be a callback, which only a parameter may be.
+func (boundType describedType) validate(handles map[string]bool, callbackOK bool) error {
+	switch boundType.Kind {
+	case describedScalar:
+		if _, ok := cScalarTypes[boundType.Scalar]; !ok {
+			return fmt.Errorf("unknown scalar %q", boundType.Scalar)
+		}
+	case describedString, describedBytes:
+	case describedHandleOf:
+		if !handles[boundType.Handle] {
+			return fmt.Errorf("unknown handle type %q", boundType.Handle)
+		}
+	case describedCallback:
+		if !callbackOK {
+			return errors.New("a callback is only a parameter")
+		}
+		for i, callbackParamType := range boundType.Params {
+			// A callback takes neither a callback nor a handle.
+			if callbackParamType.Kind == describedHandleOf {
+				return fmt.Errorf("callback parameter %d: a handle is not passed to a callback", i)
+			}
+			if err := callbackParamType.validate(handles, false); err != nil {
+				return fmt.Errorf("callback parameter %d: %w", i, err)
+			}
+		}
+	default:
+		return fmt.Errorf("unknown kind %q", boundType.Kind)
+	}
+	return nil
 }
