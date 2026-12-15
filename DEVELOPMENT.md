@@ -250,7 +250,7 @@ The C export is named by one option for every language, `--cexport-dir`, as its 
 
 1. **Define the API description in Go** as types with JSON tags.
    - Make the binding generators read only it, and have `load` convert its model into it.
-   - The generated files must stay byte-identical. Check this with `go:rcaller:run`, `go:lcaller:run` and the tests.
+   - The generated files must stay byte-identical. Check this with the tests.
 2. **Move the Go-only parts into `source`.**
    - Make the C export of Go read them from there.
    - Add an option to write the description as JSON, and one to read it instead of a package.
