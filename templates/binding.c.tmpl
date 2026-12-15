@@ -68,7 +68,7 @@ static lean_obj_res crossbind_take_bytes(void *p, size_t len) {
     return bytes;
 }
 
-// The string at p, copied into a String. Bytes that are not UTF-8, which a Go string may hold, are replaced.
+// The string at p, copied into a String. Bytes that are not UTF-8{{if eq .Language "Go"}}, which a Go string may hold,{{end}} are replaced.
 static lean_obj_res crossbind_copy_string(const char *p, size_t len) {
     return lean_mk_string_from_bytes(len > 0 ? p : "", len);
 }

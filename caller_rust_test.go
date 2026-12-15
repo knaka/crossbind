@@ -11,14 +11,15 @@ import (
 // TestRustName checks how Go names become Rust names: snake_case, with acronyms kept as words, and keywords made raw or, where they cannot be, suffixed.
 func TestRustName(t *testing.T) {
 	for name, want := range map[string]string{
-		"New":        "new",
-		"Walk":       "walk",
-		"NewCounter": "new_counter",
-		"HTTPServer": "http_server",
-		"ID":         "id",
-		"Type":       "r#type",
-		"Self":       "self_",
-		"arg0":       "arg0",
+		"New":         "new",
+		"Walk":        "walk",
+		"NewCounter":  "new_counter",
+		"HTTPServer":  "http_server",
+		"ID":          "id",
+		"Type":        "r#type",
+		"Self":        "self_",
+		"arg0":        "arg0",
+		"new_counter": "new_counter",
 	} {
 		if got := rustName(name); got != want {
 			t.Errorf("rustName(%q) = %q, want %q", name, got, want)

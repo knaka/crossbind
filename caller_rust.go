@@ -18,6 +18,8 @@ var bindingTemplate = newTemplate("binding.rs.tmpl", bindingTemplateText)
 // bindingFile is what templates/binding.rs.tmpl writes.
 type bindingFile struct {
 	PkgPath, Prefix, Link string
+	// Language is the name of the language of the callee, such as Go, and Unit what the language calls a callee, such as package.
+	Language, Unit string
 	// FFI is the declarations of the C functions of the C export, other than <prefix>_free.
 	FFI     []string
 	Funcs   []bindingFunction
@@ -33,7 +35,7 @@ type bindingHandle struct {
 	Methods []bindingFunction
 }
 
-// bindingFunction is the Rust function that calls a C function of the C export: for a Go function, a method, or the getter of a field.
+// bindingFunction is the Rust function that calls a C function of the C export: for a function of the callee, a method, or the getter of a field.
 type bindingFunction struct {
 	Doc, Name string
 	// Generics is the type parameters, with the angle brackets, if there are any.
@@ -68,7 +70,7 @@ var rustKeywords = map[string]bool{
 	"abstract": true, "become": true, "box": true, "do": true, "final": true, "macro": true, "override": true, "priv": true, "try": true, "typeof": true, "unsized": true, "virtual": true, "yield": true,
 }
 
-// rustName turns a Go identifier such as "New", "Walk" or "HTTPServer" into a snake_case Rust one, "new", "walk" or "http_server".
+// rustName turns a name of the callee, such as "New", "Walk" or "HTTPServer" of Go, or "new_counter" of Rust, into a snake_case Rust one, "new", "walk", "http_server" or "new_counter".
 func rustName(name string) string {
 	runes := []rune(name)
 	var snake strings.Builder
@@ -178,7 +180,8 @@ func rustResultType(resultType describedType) string {
 
 // generateRustBinding writes the binding in Rust of the callee that description describes, which links in the static library lib<link>.a.
 func generateRustBinding(description *calleeDescription, link string) []byte {
-	file := &bindingFile{PkgPath: description.Callee.Package, Prefix: description.Prefix, Link: link}
+	language := calleeLanguages[description.Callee.Language]
+	file := &bindingFile{PkgPath: description.Callee.Package, Prefix: description.Prefix, Link: link, Language: language.name, Unit: language.unit}
 	for _, boundFunc := range description.Funcs {
 		file.Funcs = append(file.Funcs, file.function(boundFunc, false))
 	}

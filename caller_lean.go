@@ -11,7 +11,7 @@ import (
 
 // The binding, in Lean 4, written with templates/binding.lean.tmpl and templates/binding.c.tmpl from a leanBindingFile. Lean calls C only through functions that take and return its own objects, so the binding is two files: the Lean declarations, each an @[extern] opaque, and the C glue, which turns the objects of Lean into the values that the C functions of the C export take, and their results back.
 //
-// Every function is in IO, as a Go function may do anything, and returns its error, a panic of it, or an error that a callback throws, as an IO error. A handle is an external object of Lean, which releases the handle when Lean frees it.
+// Every function is in IO, as a function of the callee may do anything, and returns its error, a panic of it, or an error that a callback throws, as an IO error. A handle is an external object of Lean, which releases the handle when Lean frees it.
 
 //go:embed templates/binding.lean.tmpl
 var leanBindingTemplateText string
@@ -27,6 +27,8 @@ var (
 // leanBindingFile is what templates/binding.lean.tmpl and templates/binding.c.tmpl write.
 type leanBindingFile struct {
 	PkgPath, Prefix string
+	// Language is the name of the language of the callee, such as Go.
+	Language string
 	// Namespace is the Lean namespace of the declarations.
 	Namespace string
 	// CExportDecls are the declarations of the C functions of the C export, other than <prefix>_free, which the C glue calls.
@@ -54,7 +56,7 @@ type leanHandle struct {
 	GluePrefix string
 }
 
-// leanDecl is the Lean declaration of a C function of the C glue: for a Go function, a method, or the getter of a field.
+// leanDecl is the Lean declaration of a C function of the C glue: for a function of the callee, a method, or the getter of a field.
 type leanDecl struct {
 	Doc, Name string
 	// CName is the C function of the C glue that @[extern] names.
@@ -110,8 +112,15 @@ var leanKeywords = map[string]bool{
 	"abbrev": true, "at": true, "axiom": true, "break": true, "by": true, "calc": true, "catch": true, "class": true, "continue": true, "def": true, "deriving": true, "do": true, "else": true, "end": true, "example": true, "extends": true, "finally": true, "for": true, "from": true, "fun": true, "have": true, "if": true, "import": true, "in": true, "inductive": true, "instance": true, "let": true, "macro": true, "match": true, "mut": true, "mutual": true, "namespace": true, "noncomputable": true, "opaque": true, "open": true, "partial": true, "private": true, "protected": true, "return": true, "section": true, "show": true, "structure": true, "syntax": true, "then": true, "theorem": true, "try": true, "universe": true, "unless": true, "unsafe": true, "variable": true, "where": true, "with": true,
 }
 
-// leanName turns a Go identifier such as "New", "Walk" or "HTTPServer" into a lowerCamelCase Lean one, "new", "walk" or "httpServer", as Lean names its functions.
+// leanName turns a name of the callee, such as "New", "Walk" or "HTTPServer" of Go, or "new_counter" of Rust, into a lowerCamelCase Lean one, "new", "walk", "httpServer" or "newCounter", as Lean names its functions. The words after underscores start in upper case, and the underscores between words are dropped; a name that starts or ends with one is left as it is.
 func leanName(name string) string {
+	if strings.Contains(name, "_") && !strings.HasPrefix(name, "_") && !strings.HasSuffix(name, "_") {
+		words := strings.Split(name, "_")
+		for i := 1; i < len(words); i++ {
+			words[i] = capitalize(words[i])
+		}
+		name = strings.Join(words, "")
+	}
 	runes := []rune(name)
 	// The upper-case letters that start the name, which are put in lower case: all of them if the name is upper case, as ID, or all but the one that starts the next word, as the S of HTTPServer.
 	upper := 0
@@ -238,7 +247,7 @@ func leanTuple(items []string) string {
 
 // generateLeanBinding writes the binding in Lean of the callee that description describes, in the namespace namespace: the Lean declarations, and the C glue that they call.
 func generateLeanBinding(description *calleeDescription, namespace string) (lean, glue []byte) {
-	file := &leanBindingFile{PkgPath: description.Callee.Package, Prefix: description.Prefix, Namespace: namespace, WindowsMainStackKB: leanMainStackKB(description.WindowsMaxStackSize)}
+	file := &leanBindingFile{PkgPath: description.Callee.Package, Prefix: description.Prefix, Language: calleeLanguages[description.Callee.Language].name, Namespace: namespace, WindowsMainStackKB: leanMainStackKB(description.WindowsMaxStackSize)}
 	for _, handle := range description.Handles {
 		leanHandle := leanHandle{Name: handle.Name, Doc: leanDocComment(handle.Doc), CPrefix: handle.CName, GluePrefix: description.Prefix + "_lean_" + handle.Name}
 		file.CExportDecls = append(file.CExportDecls, fmt.Sprintf("void %s_free(uintptr_t recv);", leanHandle.CPrefix))
@@ -288,7 +297,7 @@ func (file *leanBindingFile) function(boundFunc describedFunction, receiver *des
 	}
 	for _, boundParam := range boundFunc.Params {
 		paramType := boundParam.Type
-		// The C names are prefixed, as a Go name may be a keyword of C, such as char.
+		// The C names are prefixed, as a name of the callee may be a keyword of C, such as char.
 		name := "arg_" + boundParam.Name
 		decl.Params = append(decl.Params, fmt.Sprintf("(%s : %s)", leanName(boundParam.Name), leanArgType(paramType)))
 		cexportParams = append(cexportParams, cexportCArgParams(paramType, name)...)

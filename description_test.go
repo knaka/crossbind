@@ -27,11 +27,11 @@ func TestCalleeDescriptionSurvivesJSON(t *testing.T) {
 	if !reflect.DeepEqual(decoded, description) {
 		t.Errorf("decoded %+v\nwant    %+v", *decoded, *description)
 	}
-	decodedCExport, err := generateCExport(decoded)
+	decodedCExport, err := generateGoCExport(decoded)
 	if err != nil {
 		t.Fatal(err)
 	}
-	cexport, err := generateCExport(description)
+	cexport, err := generateGoCExport(description)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,43 +48,59 @@ func TestCalleeDescriptionSurvivesJSON(t *testing.T) {
 	}
 }
 
-// TestGenerateFromCalleeDescriptionFile checks that Generate writes the same files from the callee description that it writes of testdata/callee/go/fixture as from the fixture itself.
+// TestGenerateFromCalleeDescriptionFile checks that Generate writes the same files from the callee description that it writes of the fixture of each callee language as from the fixture itself.
 func TestGenerateFromCalleeDescriptionFile(t *testing.T) {
-	dir := t.TempDir()
-	// outputs are the options of the outputs, all of them, to the directory out.
-	outputs := func(out string) Options {
-		return Options{
-			CExportDir:      filepath.Join(dir, out, "cexport"),
-			RustBindingFile: filepath.Join(dir, out, "fixture.rs"),
-			RustBindingLink: "fixture",
-			LeanBindingFile: filepath.Join(dir, out, "Fixture.lean"),
-			Stderr:          io.Discard,
-		}
-	}
-	descriptionFile := filepath.Join(dir, "fixture.json")
-	fromPackage := outputs("package")
-	fromPackage.GoCalleePackage = "./testdata/callee/go/fixture"
-	fromPackage.CalleeDescriptionOutput = descriptionFile
-	if err := Generate(&fromPackage); err != nil {
-		t.Fatal(err)
-	}
-	fromDescription := outputs("description")
-	fromDescription.CalleeDescriptionInput = descriptionFile
-	if err := Generate(&fromDescription); err != nil {
-		t.Fatal(err)
-	}
-	for _, name := range []string{"cexport/main.go", "fixture.rs", "Fixture.lean", "Fixture.c"} {
-		want, err := os.ReadFile(filepath.Join(dir, "package", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		got, err := os.ReadFile(filepath.Join(dir, "description", name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		if !bytes.Equal(got, want) {
-			t.Errorf("%s from the description differs from the one from the package", name)
-		}
+	for language, test := range map[string]struct {
+		setCallee func(opts *Options)
+		cexport   []string
+	}{
+		"go":   {func(opts *Options) { opts.GoCalleePackage = "./testdata/callee/go/fixture" }, []string{"main.go"}},
+		"rust": {func(opts *Options) { opts.RustCalleeCrate = "./testdata/callee/rust/fixture" }, []string{"Cargo.toml", "src/lib.rs"}},
+	} {
+		t.Run(language, func(t *testing.T) {
+			if language == "rust" {
+				lookTool(t, "cargo")
+			}
+			dir := t.TempDir()
+			// outputs are the options of the outputs, all of them, to the directory out.
+			outputs := func(out string) Options {
+				return Options{
+					CExportDir:      filepath.Join(dir, out, "cexport"),
+					RustBindingFile: filepath.Join(dir, out, "fixture.rs"),
+					LeanBindingFile: filepath.Join(dir, out, "Fixture.lean"),
+					Stderr:          io.Discard,
+				}
+			}
+			descriptionFile := filepath.Join(dir, "fixture.json")
+			fromCallee := outputs("callee")
+			test.setCallee(&fromCallee)
+			fromCallee.CalleeDescriptionOutput = descriptionFile
+			if err := Generate(&fromCallee); err != nil {
+				t.Fatal(err)
+			}
+			fromDescription := outputs("description")
+			fromDescription.CalleeDescriptionInput = descriptionFile
+			if err := Generate(&fromDescription); err != nil {
+				t.Fatal(err)
+			}
+			names := []string{"fixture.rs", "Fixture.lean", "Fixture.c"}
+			for _, name := range test.cexport {
+				names = append(names, "cexport/"+name)
+			}
+			for _, name := range names {
+				want, err := os.ReadFile(filepath.Join(dir, "callee", name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				got, err := os.ReadFile(filepath.Join(dir, "description", name))
+				if err != nil {
+					t.Fatal(err)
+				}
+				if !bytes.Equal(got, want) {
+					t.Errorf("%s from the description differs from the one from the callee", name)
+				}
+			}
+		})
 	}
 }
 

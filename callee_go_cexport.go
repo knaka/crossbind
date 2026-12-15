@@ -98,8 +98,8 @@ func isPointerHandle(handleType describedType) bool {
 	return handleType.CExport != nil && handleType.CExport.Pointer
 }
 
-// generateCExport writes the C export of the callee of Go that description describes, formatted as gofmt does.
-func generateCExport(description *calleeDescription) ([]byte, error) {
+// generateGoCExport writes the C export of the callee of Go that description describes, formatted as gofmt does.
+func generateGoCExport(description *calleeDescription) ([]byte, error) {
 	file := &cexportFile{PkgPath: description.Callee.Package, Prefix: description.Prefix}
 	for _, boundFunc := range description.Funcs {
 		file.Funcs = append(file.Funcs, file.function(boundFunc, nil))

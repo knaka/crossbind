@@ -16,7 +16,7 @@ func TestCrossbindEntryWithoutArgs(t *testing.T) {
 	if err == nil {
 		t.Fatal("no error")
 	}
-	if want := "exactly one of --go-callee-package and --callee-description-input is required"; err.Error() != want {
+	if want := "exactly one of --go-callee-package, --rust-callee-crate and --callee-description-input is required"; err.Error() != want {
 		t.Errorf("error %q, want %q", err, want)
 	}
 	if stdout.Len() > 0 || stderr.Len() > 0 {

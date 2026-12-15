@@ -24,7 +24,7 @@ mod ffi {
     }
 }
 
-/// An error that a function of the Go package returned, or a panic of it, as its message.
+/// An error that a function of the {{.Language}} {{.Unit}} returned, or a panic of it, as its message.
 #[derive(Debug, Clone)]
 pub struct Error(pub String);
 
@@ -49,7 +49,7 @@ unsafe fn borrow_bytes<'a>(p: *const c_void, len: usize) -> &'a [u8] {
     }
 }
 
-/// The string at p, borrowed, with any bytes that are not UTF-8 replaced, as a Go string may hold them.
+/// The string at p, borrowed, with any bytes that are not UTF-8 replaced{{if eq .Language "Go"}}, as a Go string may hold them{{end}}.
 ///
 /// # Safety
 ///
@@ -103,7 +103,7 @@ unsafe fn take_error(p: *mut c_char) -> Result<(), Error> {
 {{with .Doc}}{{comment "///" .}}
 ///
 {{end -}}
-/// A handle of the Go value {{.Name}}, released when it is dropped. Neither Send nor Sync, as the Go value is not known to be safe to share.
+/// A handle of the {{$.Language}} value {{.Name}}, released when it is dropped. Neither Send nor Sync, as the {{$.Language}} value is not known to be safe to share.
 pub struct {{.Name}} {
     handle: usize,
     _not_send_sync: PhantomData<*const ()>,

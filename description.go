@@ -23,15 +23,34 @@ type calleeDescription struct {
 	WindowsMaxStackSize uint64              `json:"windowsMaxStackSize,omitempty"`
 	Handles             []describedHandle   `json:"handles"`
 	Funcs               []describedFunction `json:"funcs"`
+	// CExport is what only the generator of the C export of the callee's language needs of the callee, if anything.
+	CExport *calleeCExport `json:"cexport,omitempty"`
+}
+
+// calleeCExport is what only the generator of the C export of the callee's language needs of the callee.
+type calleeCExport struct {
+	// CargoPackage is, for Rust, the name of the Cargo package of the crate, which the C export depends on, as Callee.Name is the name of the crate.
+	CargoPackage string `json:"cargoPackage,omitempty"`
+}
+
+// calleeLanguage is how a language of a callee is named in the code that crossbind writes: name, such as Go, and unit, what the language calls a callee, such as package.
+type calleeLanguage struct {
+	name, unit string
+}
+
+// calleeLanguages are the languages of callees, keyed as calleeOrigin.Language has them.
+var calleeLanguages = map[string]calleeLanguage{
+	"go":   {"Go", "package"},
+	"rust": {"Rust", "crate"},
 }
 
 // calleeOrigin tells which callee a description is of.
 type calleeOrigin struct {
 	// Language is the language of the callee, such as go.
 	Language string `json:"language"`
-	// Package is the unit of the callee in its language: for Go, the import path of the package.
+	// Package is the unit of the callee in its language: for Go, the import path of the package; for Rust, the directory of the Cargo package, relative to the current directory if it is given so.
 	Package string `json:"package"`
-	// Name is the short name of the callee, from which the names of the bindings are made by default: for Go, the name of the package.
+	// Name is the short name of the callee, from which the names of the bindings are made by default: for Go, the name of the package; for Rust, the name of the crate.
 	Name string `json:"name"`
 }
 
@@ -67,6 +86,16 @@ type describedFunction struct {
 	Results []describedType `json:"results"`
 	// ReturnsError tells that the function may fail, with an error whose message the C function returns.
 	ReturnsError bool `json:"returnsError"`
+	// CExport is what only the generator of the C export of the callee's language needs of the function, if anything.
+	CExport *describedFunctionCExport `json:"cexport,omitempty"`
+}
+
+// describedFunctionCExport is what only the generator of the C export of the callee's language needs of a function.
+type describedFunctionCExport struct {
+	// ReceiverRef is, for Rust, how a method takes its receiver: & for &self, or &mut for &mut self.
+	ReceiverRef string `json:"receiverRef,omitempty"`
+	// ReturnsResult tells, for Rust, that the function returns a Result, whose error is the error of the function, as a panic is too.
+	ReturnsResult bool `json:"returnsResult,omitempty"`
 }
 
 // describedParam is a parameter of a function.
@@ -103,6 +132,10 @@ type describedTypeCExport struct {
 	Pointer bool `json:"pointer,omitempty"`
 	// GoType is, for Go, the type of a scalar where it is not the one of its width, as int is not int64.
 	GoType string `json:"goType,omitempty"`
+	// RustType is, for Rust, the type of a scalar where it is not the one of its width, as usize is not u64.
+	RustType string `json:"rustType,omitempty"`
+	// Ref is, for Rust, how a parameter is taken: & or &mut for a reference, as &str, &[u8], &T or &mut T, and &dyn Fn or &mut dyn FnMut for a callback, or none for a value, as String, Vec<u8> or impl FnMut.
+	Ref string `json:"ref,omitempty"`
 }
 
 // cScalarTypes are the C types of the scalars, keyed by their names.

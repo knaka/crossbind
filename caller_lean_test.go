@@ -8,16 +8,20 @@ import (
 
 // The tests of a caller of Lean 4: how names become Lean names, and the caller testdata/caller/lean/Main.lean, built against the C export of each callee.
 
-// TestLeanName checks how Go names become Lean names: lowerCamelCase, with a leading acronym put in lower case as a word, and keywords put in guillemets.
+// TestLeanName checks how the names of the callee become Lean names: lowerCamelCase, with a leading acronym put in lower case as a word, words of snake_case joined, and keywords put in guillemets.
 func TestLeanName(t *testing.T) {
 	for name, want := range map[string]string{
-		"New":        "new",
-		"Walk":       "walk",
-		"NewCounter": "newCounter",
-		"HTTPServer": "httpServer",
-		"ID":         "id",
-		"Fun":        "«fun»",
-		"arg0":       "arg0",
+		"New":         "new",
+		"Walk":        "walk",
+		"NewCounter":  "newCounter",
+		"HTTPServer":  "httpServer",
+		"ID":          "id",
+		"Fun":         "«fun»",
+		"arg0":        "arg0",
+		"new_counter": "newCounter",
+		"kind_of":     "kindOf",
+		"to_http_url": "toHttpUrl",
+		"_private":    "_private",
 	} {
 		if got := leanName(name); got != want {
 			t.Errorf("leanName(%q) = %q, want %q", name, got, want)

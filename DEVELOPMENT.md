@@ -2,15 +2,15 @@
 
 ## Supporting Rust and Lean 4 as callees
 
-crossbind binds a callee of Go to callers of Rust and Lean 4. This note sets out how to add callees of Rust and of Lean 4, reusing the binding generators that exist. None of it is implemented yet.
+crossbind binds a callee of Go to callers of Rust and Lean 4, and one of Rust to callers of Lean 4. This note sets out how callees of Rust and of Lean 4 are added, reusing the binding generators that exist. The order of work, below, tells what is implemented.
 
 ### What crossbind does now
 
 The work goes in these steps, all in one Go program:
 
 1. `load` (callee_go.go) reads the callee package with `golang.org/x/tools/go/packages` and turns what can be bound into the model `api` (api.go): its functions, its handle types with their fields and methods, and the `valueType` of each parameter and result.
-2. `describe` (description.go) turns the model into the callee description, below. `readCalleeDescription` reads one from a file instead.
-3. `generateCExport` (callee_go_cexport.go) writes the C export, a main package of Go, from the description.
+2. `describe` (description.go) turns the model into the callee description, below. For a crate of Rust, `loadRust` (callee_rust.go) makes the description directly, and `readCalleeDescription` reads one from a file instead.
+3. `generateGoCExport` (callee_go_cexport.go) writes the C export of a callee of Go, a main package, from the description, and `generateRustCExport` (callee_rust_cexport.go) that of one of Rust, a crate.
 4. `generateRustBinding` (caller_rust.go) and `generateLeanBinding` (caller_lean.go) write the bindings from the description.
 
 `Generate` (crossbind.go) runs the steps, and the command `cmd/crossbind` parses the options and calls it.
@@ -50,8 +50,8 @@ Each callee language fits this contract as follows.
 
 | | Go | Rust | Lean 4 |
 | --- | --- | --- | --- |
-| Handle | `runtime/cgo.Handle` | `Box::into_raw` of the value, as `usize` | the `lean_object *`, owning one reference |
-| Allocation of results | `C.malloc` | `libc::malloc`. `CString::into_raw` cannot be released with `free`. | `malloc` in the C glue |
+| Handle | `runtime/cgo.Handle` | `Box::into_raw` of a `RefCell` of the value, as `usize` | the `lean_object *`, owning one reference |
+| Allocation of results | `C.malloc` | `malloc`, declared in the C export, which then needs no crate `libc`. `CString::into_raw` cannot be released with `free`. | `malloc` in the C glue |
 | Panic | `recover` | `std::panic::catch_unwind` | Not catchable. `panic!` prints and returns the default value. |
 | Initialization | none; the Go runtime starts itself | none | required: the runtime and the module initializer |
 
@@ -61,7 +61,7 @@ Lean adds one thing to the contract: an optional `<prefix>_init` C function. The
 
 **The unit is a library crate.**
 
-- Its public API is what the crate exports from its root, through `pub use` too.
+- Its public API is what the crate exports from its root. Only the items declared at the root are bound for now, not those of modules or of `pub use`.
 - The C export is a crate of its own, with `crate-type = ["staticlib"]`, that depends on the callee crate. This is the counterpart of the main package of Go.
 - It is built with `cargo build --release`.
 - It exports `#[no_mangle] pub extern "C" fn` functions that follow the contract.
@@ -95,7 +95,8 @@ Lean adds one thing to the contract: an optional `<prefix>_init` C function. The
 
 **Points that Go does not have.**
 
-- *`&self` against `&mut self`.* The caller can call through a handle from anywhere, so the C export cannot prove the exclusive borrow that `&mut self` needs. It should hold the value in a `RefCell`, or a `Mutex` if the type is `Send`, and return an error when the borrow fails.
+- *`&self` against `&mut self`.* The caller can call through a handle from anywhere, so the C export cannot prove the exclusive borrow that `&mut self` needs. It holds the value in a `RefCell`, and returns an error when the borrow fails. A getter of a field has no error in the contract, and aborts.
+- *Panics.* Any function may panic, so each returns an error, whether it returns a `Result` or not. The C export sets a panic hook that prints nothing of a panic that it returns as an error, and leaves the others to the hook that was set before.
 - *Methods that take `self`.* These consume the handle. Bind them only when the binding can mark the handle as used up, or skip them at first.
 - *Results that borrow from the receiver* (`&str`, `&[u8]`, `&T`). Copy strings and bytes. Skip the others.
 - *`Send` and `Sync`.* rustdoc JSON shows whether a type implements them, as an auto-trait impl. The callee description can carry that, so that a binding of Rust may make a handle `Send` when the value is. The bindings make every handle not `Send` now.
@@ -204,7 +205,7 @@ The callee description is the model `api` with the Go taken out. It describes on
 - **`cexport`.** This holds what only the generator of the C export of the callee's language needs. It is named after what reads it, so that it is plain that the binding generators never read it.
   - It is not only at the top: an object of the description may have one of its own, as a function, a parameter or a type does. A handle of `*T` in Go, for example, is `{"kind": "handle", "handle": "Counter", "cexport": {"pointer": true}}`.
   - For Go: on each type, whether a handle is of `T` or `*T`, as `pointer`, and the Go type of a scalar where it is not the one of its width, as `goType`: `int` and `uint` are `i64` and `u64`, but not `int64` and `uint64`. Nothing at the top, as `callee.package` is the import path.
-  - For Rust: the paths of types and functions, the kind of receiver (`&self`, `&mut self`) on each method, and whether an argument is `&str` or `String` on each parameter.
+  - For Rust: the name of the Cargo package at the top, as `cargoPackage`; on each function, `receiverRef`, `&` or `&mut`, and `returnsResult`; and on each type, `rustType` for `isize` and `usize`, and `ref`, `&` or `&mut`, for a parameter that is a reference, as `&str` and not `String`.
   - For Lean: the full constant names, whether a function is in `IO`, and the module initializer.
 - **`windowsMaxStackSize`.** The largest stack, in bytes, that a thread may have to call the C export on Windows, as the runtime of the callee requires: 64 MiB for Go, which refuses larger ones. The binding of Lean makes the stack of `main` smaller to fit it. Left out for no limit.
 - **Version.** `version` changes whenever the format changes incompatibly, and the generators refuse a version they do not know.
@@ -257,7 +258,7 @@ Each callee language names its callee in its own unit, so each has an option of 
 
 The C export is named by one option for every language, `--cexport-output-dir`, as its files differ by language: `main.go` for Go, a crate of `Cargo.toml` and `src/lib.rs` for Rust, and a `.lean` file with a `.c` file for Lean. The names of the files are fixed for each language. The directory holds only what crossbind writes. crossbind writes only those files and removes nothing else. Two points remain for the languages to come:
 
-- For Rust, crossbind generates the `Cargo.toml` of the C export. A user may want to edit it, to make the crate a member of a workspace or to set its features. Either crossbind leaves an existing `Cargo.toml` as it is, or it takes what it needs from options.
+- For Rust, crossbind generates the `Cargo.toml` of the C export, over any that is there, as a workspace of its own. A user may want to edit it, to make the crate a member of a workspace or to set its features. Either crossbind leaves an existing `Cargo.toml` as it is, or it takes what it needs from options.
 - For Lean, the path of the `.lean` file decides its module name, so the directory has to be under the `srcDir` of a `lean_lib`, and the fixed file name becomes the last part of the module name.
 
 ### Order of work
@@ -269,7 +270,7 @@ The C export is named by one option for every language, `--cexport-output-dir`, 
    - Make the C export of Go read them from there.
    - Add `--callee-description-input`, to read the description instead of a package, refusing a version it does not know. `--callee-description-output`, which writes it as JSON, came with step 1.
    - Test a round trip through the file.
-3. [ ] **Add Rust.**
+3. [x] **Add Rust.**
    - The extractor in Go, which runs `cargo +nightly-<date> rustdoc` and reads its JSON.
    - The generator of the C export of Rust.
    - A fixture crate, and a test with a binding of Lean.
@@ -281,7 +282,7 @@ The C export is named by one option for every language, `--cexport-output-dir`, 
 ### Open questions
 
 - Whether the callee of Rust should be a whole crate or a module path inside it. The path of a module could limit what is bound, as the namespace does for Lean.
-- How to pin the nightly toolchain that rustdoc JSON needs, and how to install it: by the date in the command that the extractor runs, with rustup installing it if it is missing, or by an option. The pinned version has to write the `format_version` that the extractor reads. The callee's own `rust-toolchain.toml` and `rust-version` stay as they are, as `+nightly-<date>` overrides them for this one command.
+- Whether the nightly toolchain that rustdoc JSON needs should be an option. It is pinned for now by `rustdocToolchain` in `callee_rust.go`, next to the `format_version` that it writes, and `.mise.toml` installs the same one for the tests: the three change together. The callee's own `rust-toolchain.toml` and `rust-version` stay as they are, as `+nightly-<date>` overrides them for this one command.
 - Which versions of Lean the script supports, and how to test them. The metaprogramming API of Lean changes between versions, so the script may need to differ by version, chosen from the callee's `lean-toolchain`.
 - Whether `lake env lean --run` imports the modules of the callee as expected, and is quick enough. Not tried yet. If it is not, crossbind can build the script as a `lean_exe` in a temporary Lake package that requires the callee, with the callee's toolchain.
 - Whether the bindings should call `<prefix>_init` lazily on the first call, or have the caller call it.

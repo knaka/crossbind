@@ -1,0 +1,9 @@
+# The library that the tests of crossbind bind as a callee of Rust.
+[package]
+name = "fixture"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# A workspace of its own, so that no Cargo.toml around it takes it as a member.
+[workspace]

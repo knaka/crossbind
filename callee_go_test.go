@@ -61,7 +61,7 @@ func buildGoFixtureCExport(t *testing.T, out string) *calleeDescription {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { os.RemoveAll(cexportDir) })
-	cexportSrc, err := generateCExport(description)
+	cexportSrc, err := generateGoCExport(description)
 	if err != nil {
 		t.Fatal(err)
 	}

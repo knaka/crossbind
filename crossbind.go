@@ -1,6 +1,6 @@
 // Package crossbind lets a caller of one language link in a callee of another as a static library and call its functions as its own, by generating two pieces of code: the C export, in the language of the callee, which exports the functions that the callee exports in its own language again as C functions, and the binding, in the language of the caller, which calls them. The calls go through the C ABI, which the C export and the binding hide, as go/crosscall hides the JSON-RPC messages of the calls it makes.
 //
-// The callee is a Go package for now, whose C export is a main package of Go to be built with `go build -buildmode=c-archive`. The caller is of Rust or of Lean 4, whose binding is a .lean file of declarations with a .c file of C glue, as Lean calls C only through functions that take its own objects.
+// The callee is a Go package, whose C export is a main package of Go to be built with `go build -buildmode=c-archive`, or a library crate of Rust, whose C export is a crate to be built with `cargo build --release`; what follows is of a Go package, and callee_rust.go has what is bound of a crate. The caller is of Rust or of Lean 4, whose binding is a .lean file of declarations with a .c file of C glue, as Lean calls C only through functions that take its own objects.
 //
 // The package is read from its source and type-checked, without being built or run: the C export has to exist when the archive is built, and reflection cannot list the functions of a package anyway.
 //
@@ -26,15 +26,17 @@ import (
 	"unicode"
 )
 
-// Options tells Generate what to bind and where to write it. Exactly one of GoCalleePackage and CalleeDescriptionInput is required, and RustBindingLink if RustBindingFile is given without CExportDir; the rest have defaults. Without any of CExportDir, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
+// Options tells Generate what to bind and where to write it. Exactly one of GoCalleePackage, RustCalleeCrate and CalleeDescriptionInput is required, and RustBindingLink if RustBindingFile is given without CExportDir; the rest have defaults. Without any of CExportDir, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
 type Options struct {
 	// GoCalleePackage is the Go package of the callee, a pattern as go build takes it.
 	GoCalleePackage string
+	// RustCalleeCrate is the directory of the Cargo package of the callee, where its Cargo.toml is, whose library crate is bound. It is read with the rustdoc of rustdocToolchain, which cargo of rustup is to have.
+	RustCalleeCrate string
 	// CalleeDescriptionInput is a file of a callee description, as CalleeDescriptionOutput writes it, to read in place of a callee.
 	CalleeDescriptionInput string
-	// CExportPrefix is the prefix of the C functions of the C export, the package name by default. Not with CalleeDescriptionInput, which has the C names already.
+	// CExportPrefix is the prefix of the C functions of the C export, the name of the package or the crate by default. Not with CalleeDescriptionInput, which has the C names already.
 	CExportPrefix string
-	// CExportDir is the directory to write the C export to, which holds only what crossbind writes: for a callee of Go, main.go, a main package of its own. None if empty.
+	// CExportDir is the directory to write the C export to, which holds only what crossbind writes: for a callee of Go, main.go, a main package of its own; for one of Rust, Cargo.toml and src/lib.rs, a crate of its own, whose static library is named after the directory. None if empty.
 	CExportDir string
 	// RustBindingFile is the file to write the binding of Rust to, none if empty.
 	RustBindingFile string
@@ -44,7 +46,7 @@ type Options struct {
 	LeanBindingFile string
 	// LeanBindingCFile is the file to write the C glue of the binding of Lean 4 to; by default the path of LeanBindingFile with its extension replaced by .c.
 	LeanBindingCFile string
-	// LeanBindingNamespace is the Lean namespace of the binding of Lean 4; the package name, capitalized, by default.
+	// LeanBindingNamespace is the Lean namespace of the binding of Lean 4; the name of the package or the crate, capitalized, by default.
 	LeanBindingNamespace string
 	// CalleeDescriptionOutput is the file to write the callee description to, as JSON, none if empty.
 	CalleeDescriptionOutput string
@@ -52,10 +54,16 @@ type Options struct {
 	Stderr io.Writer
 }
 
-// Generate reads the callee, the package of opts.GoCalleePackage, warning of what it skips, or the callee description of opts.CalleeDescriptionInput, and writes what opts asks for of it: its C export, its bindings and its callee description, or nothing.
+// Generate reads the callee, the package of opts.GoCalleePackage or the crate of opts.RustCalleeCrate, warning of what it skips, or the callee description of opts.CalleeDescriptionInput, and writes what opts asks for of it: its C export, its bindings and its callee description, or nothing.
 func Generate(opts *Options) error {
-	if (opts.GoCalleePackage == "") == (opts.CalleeDescriptionInput == "") {
-		return errors.New("exactly one of the callee package and the file of a callee description is required")
+	inputs := 0
+	for _, input := range []string{opts.GoCalleePackage, opts.RustCalleeCrate, opts.CalleeDescriptionInput} {
+		if input != "" {
+			inputs++
+		}
+	}
+	if inputs != 1 {
+		return errors.New("exactly one of the callee package, the callee crate and the file of a callee description is required")
 	}
 	if opts.CalleeDescriptionInput != "" && opts.CExportPrefix != "" {
 		return errors.New("the prefix of the C functions cannot be given with a callee description, which has the C names already")
@@ -67,20 +75,24 @@ func Generate(opts *Options) error {
 	if stderr == nil {
 		stderr = os.Stderr
 	}
+	warn := func(format string, args ...any) {
+		fmt.Fprintf(stderr, "crossbind: "+format+"\n", args...)
+	}
 	var description *calleeDescription
-	if opts.CalleeDescriptionInput != "" {
-		var err error
-		if description, err = readCalleeDescription(opts.CalleeDescriptionInput); err != nil {
-			return err
+	var err error
+	switch {
+	case opts.CalleeDescriptionInput != "":
+		description, err = readCalleeDescription(opts.CalleeDescriptionInput)
+	case opts.RustCalleeCrate != "":
+		description, err = loadRust(opts.RustCalleeCrate, opts.CExportPrefix, warn)
+	default:
+		var pkgAPI *api
+		if pkgAPI, err = load(opts.GoCalleePackage, opts.CExportPrefix, warn); err == nil {
+			description = describe(pkgAPI)
 		}
-	} else {
-		pkgAPI, err := load(opts.GoCalleePackage, opts.CExportPrefix, func(format string, args ...any) {
-			fmt.Fprintf(stderr, "crossbind: "+format+"\n", args...)
-		})
-		if err != nil {
-			return err
-		}
-		description = describe(pkgAPI)
+	}
+	if err != nil {
+		return err
 	}
 	if opts.CalleeDescriptionOutput != "" {
 		descriptionJSON, err := marshalCalleeDescription(description)
@@ -91,15 +103,20 @@ func Generate(opts *Options) error {
 			return err
 		}
 	}
+	// As openrpcgen does: the Rust code is laid out close to rustfmt's, and finished by it where it is at hand.
+	formatRust := func(path string) error {
+		if _, err := exec.LookPath("rustfmt"); err != nil {
+			return nil
+		}
+		rustfmt := exec.Command("rustfmt", "--edition", "2021", path)
+		rustfmt.Stderr = stderr
+		if err := rustfmt.Run(); err != nil {
+			return fmt.Errorf("formatting %s with rustfmt: %w", path, err)
+		}
+		return nil
+	}
 	if opts.CExportDir != "" {
-		if description.Callee.Language != "go" {
-			return fmt.Errorf("no C export can be generated for a callee of %q", description.Callee.Language)
-		}
-		cexportSrc, err := generateCExport(description)
-		if err != nil {
-			return err
-		}
-		if err := writeFile(filepath.Join(opts.CExportDir, "main.go"), cexportSrc); err != nil {
+		if err := writeCExport(description, opts.CExportDir, formatRust); err != nil {
 			return err
 		}
 	}
@@ -115,13 +132,8 @@ func Generate(opts *Options) error {
 		if err := writeFile(opts.RustBindingFile, generateRustBinding(description, rustBindingLink)); err != nil {
 			return err
 		}
-		// As openrpcgen does: the Rust code is laid out close to rustfmt's, and finished by it where it is at hand.
-		if _, err := exec.LookPath("rustfmt"); err == nil {
-			rustfmt := exec.Command("rustfmt", "--edition", "2021", opts.RustBindingFile)
-			rustfmt.Stderr = stderr
-			if err := rustfmt.Run(); err != nil {
-				return fmt.Errorf("formatting %s with rustfmt: %w", opts.RustBindingFile, err)
-			}
+		if err := formatRust(opts.RustBindingFile); err != nil {
+			return err
 		}
 	}
 	if opts.LeanBindingFile != "" {
@@ -139,6 +151,42 @@ func Generate(opts *Options) error {
 		}
 		if err := writeFile(leanBindingCFile, glueSrc); err != nil {
 			return err
+		}
+	}
+	return nil
+}
+
+// writeCExport writes the files of the C export of the callee that description describes to the directory cexportDir: for a callee of Go, main.go, and for one of Rust, Cargo.toml and src/lib.rs, which rustfmt lays out if it is at hand.
+func writeCExport(description *calleeDescription, cexportDir string, rustfmt func(path string) error) error {
+	files := map[string][]byte{}
+	switch description.Callee.Language {
+	case "go":
+		cexportSrc, err := generateGoCExport(description)
+		if err != nil {
+			return err
+		}
+		files["main.go"] = cexportSrc
+	case "rust":
+		// generateRustCExport needs the directory to be there.
+		if err := os.MkdirAll(cexportDir, 0o755); err != nil {
+			return err
+		}
+		var err error
+		if files, err = generateRustCExport(description, cexportDir); err != nil {
+			return err
+		}
+	default:
+		return fmt.Errorf("no C export can be generated for a callee of %q", description.Callee.Language)
+	}
+	for name, data := range files {
+		path := filepath.Join(cexportDir, filepath.FromSlash(name))
+		if err := writeFile(path, data); err != nil {
+			return err
+		}
+		if strings.HasSuffix(name, ".rs") {
+			if err := rustfmt(path); err != nil {
+				return err
+			}
 		}
 	}
 	return nil

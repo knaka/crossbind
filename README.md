@@ -12,10 +12,10 @@ Calls go through the C ABI, but neither the library nor the program sees it: the
 | Library (callee) | Programs (callers) | Status |
 |---|---|---|
 | Go | Rust, Lean 4 | Experimental |
-| Rust | — | Planned |
+| Rust | Lean 4 | Experimental |
 | Lean 4 | — | Planned |
 
-crossbind is written in Go. It reads a library of Go with Go's own type checker. A library of Rust or of Lean is to be read by the toolchain of your environment, which crossbind runs: rustdoc for Rust, and Lean, with a small script that crossbind carries, for Lean. See [DEVELOPMENT.md](DEVELOPMENT.md).
+crossbind is written in Go. It reads a library of Go with Go's own type checker. A library of Rust is read by the rustdoc of your environment, which crossbind runs, and one of Lean is to be read by Lean, with a small script that crossbind carries. See [DEVELOPMENT.md](DEVELOPMENT.md).
 
 ## Terms
 
@@ -26,13 +26,14 @@ crossbind is written in Go. It reads a library of Go with Go's own type checker.
 
 ## Usage
 
-`crossbind` reads a Go package and generates its C export, a `main` package to be built with `go build -buildmode=c-archive`, and its binding in Rust, in Lean 4, or in both.
+`crossbind` reads a Go package and generates its C export, a `main` package to be built with `go build -buildmode=c-archive`, and its binding in Rust, in Lean 4, or in both. It reads a library crate of Rust in the same way: see [A library in Rust](#a-library-in-rust).
 
 The package is read from source and type-checked with `golang.org/x/tools/go/packages`. It is never built or run by the tool. This is required, not merely convenient: the C export has to exist before the archive can be built, and reflection cannot list a package's functions.
 
 ### Requirements
 
 - Go, which `crossbind` uses to load the package, and to build the C export into a static library.
+- For a library in Rust: rustup, with the toolchain `nightly-2026-12-01`, as only nightly writes the JSON of rustdoc that crossbind reads, and a stable toolchain, Rust 1.82 or later, to build the C export.
 - For a caller in Rust: Rust 1.82 or later. `rustfmt` is optional. If it is on `PATH`, the binding is formatted with it. Otherwise the binding is laid out like rustfmt output, except for long lines.
 - For a caller in Lean: Lean 4 with Lake. The binding was tested with Lean v4.36.0.
 
@@ -190,24 +191,25 @@ Because the library is an `input_file`, Lake links the executable again when the
 | Option | Meaning |
 |---|---|
 | `--go-callee-package <pattern>` | The Go package to bind, as `go build` takes it. |
+| `--rust-callee-crate <dir>` | The directory of the Cargo package, where its `Cargo.toml` is, whose library crate is bound. |
 | `--callee-description-input <file>` | A callee description, as `--callee-description-output` writes it, to generate from in place of the library. |
 | `--cexport-output-dir <dir>` | Where to write the C export, in the library's language. The directory holds only what crossbind writes, as the table below lists. |
-| `--cexport-symbol-prefix <prefix>` | The prefix of the C functions. Defaults to the package name. Not with `--callee-description-input`, as the description has the C names already. |
+| `--cexport-symbol-prefix <prefix>` | The prefix of the C functions. Defaults to the name of the package or the crate. Not with `--callee-description-input`, as the description has the C names already. |
 | `--rust-binding-output <file>` | Where to write the binding in Rust. |
 | `--rust-binding-link-name <name>` | The name of the static library, `lib<name>.a`, that the binding in Rust links. Defaults to the name of the C export's directory, so set it if you name the library differently when you build it, or if `--cexport-output-dir` is not given. |
 | `--lean-binding-output <file>` | Where to write the binding in Lean, a `.lean` file. Its C glue is written next to it, to the same path with the extension `.c`, unless `--lean-binding-c-output` is given. |
 | `--lean-binding-c-output <file>` | Where to write the C glue of the binding in Lean. Defaults to the path of `--lean-binding-output` with its extension `.lean` replaced by `.c`. |
-| `--lean-binding-namespace <namespace>` | The namespace of the binding in Lean. Defaults to the package name, capitalized. |
+| `--lean-binding-namespace <namespace>` | The namespace of the binding in Lean. Defaults to the name of the package or the crate, capitalized. |
 | `--callee-description-output <file>` | Where to write the callee description, as JSON: what crossbind read of the library, which the bindings are generated from. Useful to inspect, or to keep in the repository to review changes of the library's API. |
 
-Exactly one of `--go-callee-package` and `--callee-description-input` is required. Only the outputs that are given are written. With none of `--cexport-output-dir`, `--rust-binding-output`, `--lean-binding-output` and `--callee-description-output`, crossbind only reads the library, and fails if it cannot, or warns of what it skips, which checks the library without writing anything. Missing directories of the output files are created.
+Exactly one of `--go-callee-package`, `--rust-callee-crate` and `--callee-description-input` is required. Only the outputs that are given are written. With none of `--cexport-output-dir`, `--rust-binding-output`, `--lean-binding-output` and `--callee-description-output`, crossbind only reads the library, and fails if it cannot, or warns of what it skips, which checks the library without writing anything. Missing directories of the output files are created.
 
 What crossbind writes to `--cexport-output-dir` depends on the library's language:
 
 | Library (callee) | Files | What they are |
 |---|---|---|
 | Go | `main.go` | A `main` package to be built with `go build -buildmode=c-archive` |
-| Rust (planned) | `Cargo.toml`, `src/lib.rs` | A crate with `crate-type = ["staticlib"]`, to be built with `cargo build` |
+| Rust | `Cargo.toml`, `src/lib.rs` | A crate with `crate-type = ["staticlib"]`, to be built with `cargo build --release` into a library named after the directory |
 | Lean 4 (planned) | a `.lean` file and a `.c` file | The `@[export]` definitions, and the C glue that turns them into the C functions |
 
 crossbind writes only these files, and leaves anything else in the directory as it is.
@@ -228,6 +230,35 @@ The package's exported functions, the exported methods of its exported struct ty
 A function with several results returns a tuple. In Lean, every function is in `IO`, whether it returns an error or not, since a Go function may have side effects. If a callback throws, the callback is not called again, and the error is thrown when the Go function returns.
 
 Not supported yet: named types other than the struct types, maps, other slices, interfaces, channels, generics, and variadic functions.
+
+### A library in Rust
+
+```sh
+rustup toolchain install nightly-2026-12-01 --profile minimal
+crossbind \
+  --rust-callee-crate ./counter \
+  --cexport-output-dir ./cexport/counter \
+  --lean-binding-output ./Counter.lean
+cargo build --release --manifest-path ./cexport/counter/Cargo.toml
+```
+
+This builds `./cexport/counter/target/release/libcounter.a`. The C export depends on the crate by its path, relative to the directory of the C export.
+
+The public functions at the root of the crate are bound, and its public structs, with their public fields and the public methods of their own `impl` blocks. What is in modules or re-exported with `pub use` is not bound yet.
+
+| Rust | Lean | Notes |
+|---|---|---|
+| `bool`, integer and floating-point types | `Bool`, `Int8` … `UInt64`, `Float32`, `Float` | `isize` and `usize` are 64-bit. |
+| `&str` or `String` in, `String` out | `String` | Copied. |
+| `&[u8]` or `Vec<u8>` in, `Vec<u8>` out | `ByteArray` | Copied. |
+| `&T` or `&mut T` in, `T` out, for a struct `T` | An opaque type `T` | A handle. |
+| `impl Fn`, `FnMut` or `FnOnce`, `&dyn Fn`, `&mut dyn FnMut` | `... → IO Unit` | A callback, with no results. |
+| `Result<T, E>`, with `E: Display` | An `IO` error | The message is the one of `to_string`. |
+
+- A tuple is several results.
+- A panic of any function is returned as an error. It needs `panic = "unwind"`, the default.
+- A value that a call uses already, as when a callback calls back with the same handle, cannot be borrowed again in conflict: the call returns an error. The getter of a field has no error to return, and aborts.
+- Not supported yet: methods that take `self`, functions of a type without `self`, results that borrow, generics, traits, enums, `Option` and `async`.
 
 ### Safety and threads
 
