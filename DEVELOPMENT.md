@@ -103,11 +103,11 @@ Lean adds one thing to the contract: an optional `<prefix>_init` C function. The
 - *Not supported at first:* generics, traits, enums, `Option`, `async`.
 - *Linking.* A caller can link at most one Rust staticlib, as each one carries the standard library and the two would clash. The same holds for two c-archives of Go.
 
-Of the bindings written today, only that of Lean is of use against the C export of Rust, as a caller of Rust links a callee of Rust directly. A binding of Go, below, is to come next.
+The bindings of Go and of Lean are of use against the C export of Rust. That of Rust is not, as a caller of Rust links a callee of Rust directly.
 
 ### Go as a caller
 
-Not implemented yet. The binding is a Go file that calls the C export through cgo, for a callee of Rust first, and for one of Lean later. A callee of Go is refused: a caller of Go imports it directly, and the two Go runtimes of a program and of a c-archive in it would clash.
+The binding is a Go file that calls the C export through cgo, for a callee of Rust now, and for one of Lean later. It is written by `caller_go.go`. A callee of Go is refused: a caller of Go imports it directly, and the two Go runtimes of a program and of a c-archive in it would clash.
 
 **What maps to what.**
 
@@ -120,14 +120,15 @@ Not implemented yet. The binding is a Go file that calls the C export through cg
 | callback | `func(...)` |
 | the error | a last result of type `error` |
 
-**Points to settle in the binding.**
+**How the binding deals with what is particular to Go.**
 
-- *Names.* A `goName`, next to `rustName` and `leanName`, makes exported names: `new_counter` becomes `NewCounter`. A field and a method of the same name, or a method named `close`, clash in Go, and have to be told apart or refused.
-- *Callbacks.* C cannot call a Go closure. The binding passes a function that it exports with `//export` as the C function, and a `runtime/cgo.Handle` of the closure as its data. A file with `//export` may have only declarations in its preamble, and `static inline` functions.
-- *Panics in a callback.* A panic must not unwind through the frames of the callee. The exported function recovers it, does not call the closure again, and the binding panics with it again once the call returns.
-- *Releasing handles.* `Close` is explicit. A cleanup by the garbage collector would run on another thread, which is not safe for a value that is not `Send`, so there is none until the description tells what is `Send`.
-- *Threads.* A goroutine may move between threads from one call to the next, so even calls from one goroutine can reach a value from several threads. This is not safe for a value that is not `Send`, and the `RefCell` of a handle does not guard against two goroutines at once. The least is to document that a handle is for one goroutine at a time, and, for a value that is not `Send`, one that has called `runtime.LockOSThread`.
-- *Linking.* The binding names the library with `#cgo LDFLAGS: -l<name>`, and leaves the directory to the caller, as the binding of Rust does. It also has to name the system libraries that the standard library of Rust needs, which differ by platform: `cargo rustc -- --print native-static-libs` lists them.
+- *Names.* A `goName`, next to `rustName` and `leanName`, makes exported names: `new_counter` becomes `NewCounter`. Names that clash in Go are told apart with an underscore after the later one: types come first, then functions; and in a type, `Close`, then methods, then getters.
+- *Callbacks.* C cannot call a Go closure. The binding passes a function that it exports with `//export` as the C function, and a `runtime/cgo.Handle` of the closure as its data. A file with `//export` may have only declarations in its preamble, and `static inline` functions, so the binding declares the C functions itself.
+- *Pointers.* Go checks and moves what it takes for a pointer, so the binding declares some parameters with other types than the contract has, of the same ABI. Bytes are `char *`, as cgo looks for Go pointers in the whole object that a `void *` points into. A pointer that a callback gets is `uintptr_t`, as Rust gives an empty string the address 1, and the Go runtime stops the program if it finds such an address in a pointer on a stack that it copies. The test has an empty string in a callback that grows the stack, but it passes with a pointer too, as the pointer is not live then.
+- *Panics in a callback.* A panic must not unwind through the frames of the callee. The exported function recovers it, does not call the closure again, and the binding panics with it again once the call returns, after it releases the results. `runtime.Goexit` cannot be recovered, so a callback is not to call it.
+- *Releasing handles.* `Close` is explicit. A callback that closes a handle of the call would free a value that is borrowed, so a handle counts the calls with callbacks that use it, and `Close` panics during one. Using a closed handle panics too. A cleanup by the garbage collector would run on another thread, which is not safe for a value that is not `Send`, so there is none until the description tells what is `Send`.
+- *Threads.* A goroutine may move between threads from one call to the next, so even calls from one goroutine can reach a value from several threads. This is not safe for a value that is not `Send`, and the `RefCell` of a handle does not guard against two goroutines at once. The binding only documents that a handle is for one goroutine at a time, and, for a value that is not `Send`, one that has called `runtime.LockOSThread`.
+- *Linking.* The binding names the library with `#cgo LDFLAGS: -l<name>`, and leaves the directory to the caller, as the binding of Rust does. It also names the system libraries that the standard library of Rust needs, which differ by platform, in `goSystemLibs`: `cargo rustc -- --print native-static-libs` lists them, and the list may change with the version of Rust. Those that the callee itself needs are left to the caller, with the directory.
 - *Windows.* cgo links with MinGW gcc, so the C export is built for `x86_64-pc-windows-gnu`.
 
 ### Lean 4 as a callee
@@ -265,8 +266,8 @@ So crossbind is one command, written in Go, for every callee language. What read
 The options fall into three groups:
 
 - **The input: exactly one.** An option that names the callee: `--go-callee-package`, `--rust-callee-crate` and `--callee-description-input` now, and `--lean-callee-module` to come. `--lean-callee-module` may be repeated, but it is still the one input.
-- **The outputs: any number, none included.** `--cexport-output-dir`, `--rust-binding-output`, `--lean-binding-output` and `--callee-description-output` now, and `--go-binding-output` to come. Only what is given is written. With none, crossbind only reads the callee, failing if it cannot and warning of what it skips, which checks the callee without writing anything.
-- **The modifiers.** `--cexport-symbol-prefix`, `--rust-binding-link-name`, `--lean-binding-c-output` and `--lean-binding-namespace` adjust an input or an output, and have defaults. The one exception is `--rust-binding-link-name`: its default is the name of the directory of the C export, so it is required with `--rust-binding-output` but without `--cexport-output-dir`. `--go-binding-link-name`, to come, is to work the same way, and `--go-binding-package-name` is to name the package of the binding of Go, after the callee by default.
+- **The outputs: any number, none included.** `--cexport-output-dir`, `--go-binding-output`, `--rust-binding-output`, `--lean-binding-output` and `--callee-description-output`. Only what is given is written. With none, crossbind only reads the callee, failing if it cannot and warning of what it skips, which checks the callee without writing anything.
+- **The modifiers.** `--cexport-symbol-prefix`, `--rust-binding-link-name`, `--lean-binding-c-output` and `--lean-binding-namespace` adjust an input or an output, and have defaults. The one exception is `--rust-binding-link-name`: its default is the name of the directory of the C export, so it is required with `--rust-binding-output` but without `--cexport-output-dir`. `--go-binding-link-name` works the same way, and `--go-binding-package-name` names the package of the binding of Go, after the callee by default.
 
 With `--callee-description-input`, the C names are already in the description, as `cName`, so `--cexport-symbol-prefix` is refused there rather than ignored.
 
@@ -299,7 +300,7 @@ The C export is named by one option for every language, `--cexport-output-dir`, 
    - The extractor in Go, which runs `cargo +nightly-<date> rustdoc` and reads its JSON.
    - The generator of the C export of Rust.
    - A fixture crate, and a test with a binding of Lean.
-4. [ ] **Add Go as a caller, for the callee of Rust.**
+4. [x] **Add Go as a caller, for the callee of Rust.**
    - The generator of the binding of Go, in `caller_go.go`, with `goName`, and the options `--go-binding-output`, `--go-binding-link-name` and `--go-binding-package-name`.
    - A refusal of `--go-binding-output` for a callee of Go.
    - A caller in `testdata/caller/go`, and a test of it with the fixture crate of Rust.

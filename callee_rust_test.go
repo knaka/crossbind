@@ -64,7 +64,7 @@ func buildRustFixtureCExport(t *testing.T, cargo, out string) *calleeDescription
 	args := []string{"build", "--release", "--manifest-path", filepath.Join(cexportDir, "Cargo.toml")}
 	built := filepath.Join(cexportDir, "target", "release")
 	if runtime.GOOS == "windows" {
-		// As the caller of Rust is built, to be linked by the MinGW linker that comes with Lean.
+		// As the caller of Rust is built, to be linked by the MinGW linker that comes with Lean, or the one that cgo runs.
 		const target = "x86_64-pc-windows-gnu"
 		args = append(args, "--target", target)
 		built = filepath.Join(cexportDir, "target", target, "release")
@@ -88,4 +88,12 @@ func TestRustCalleeWithLeanCaller(t *testing.T) {
 	out := t.TempDir()
 	description := buildRustFixtureCExport(t, cargo, out)
 	checkCaller(t, buildLeanCaller(t, lake, out, description))
+}
+
+// TestRustCalleeWithGoCaller links the C export of testdata/callee/rust/fixture with the caller of Go, and runs it.
+func TestRustCalleeWithGoCaller(t *testing.T) {
+	cargo := lookTool(t, "cargo")
+	out := t.TempDir()
+	description := buildRustFixtureCExport(t, cargo, out)
+	checkCaller(t, buildGoCaller(t, out, description))
 }

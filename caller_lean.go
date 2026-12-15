@@ -6,7 +6,6 @@ import (
 	"fmt"
 	"strings"
 	"text/template"
-	"unicode"
 )
 
 // The binding, in Lean 4, written with templates/binding.lean.tmpl and templates/binding.c.tmpl from a leanBindingFile. Lean calls C only through functions that take and return its own objects, so the binding is two files: the Lean declarations, each an @[extern] opaque, and the C glue, which turns the objects of Lean into the values that the C functions of the C export take, and their results back.
@@ -121,19 +120,7 @@ func leanName(name string) string {
 		}
 		name = strings.Join(words, "")
 	}
-	runes := []rune(name)
-	// The upper-case letters that start the name, which are put in lower case: all of them if the name is upper case, as ID, or all but the one that starts the next word, as the S of HTTPServer.
-	upper := 0
-	for upper < len(runes) && unicode.IsUpper(runes[upper]) {
-		upper++
-	}
-	if upper > 1 && upper < len(runes) && unicode.IsLower(runes[upper]) {
-		upper--
-	}
-	for i := range upper {
-		runes[i] = unicode.ToLower(runes[i])
-	}
-	leanName := string(runes)
+	leanName := lowerFirstWord(name)
 	if leanKeywords[leanName] {
 		leanName = "«" + leanName + "»"
 	}

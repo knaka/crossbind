@@ -1,6 +1,6 @@
 // Package crossbind lets a caller of one language link in a callee of another as a static library and call its functions as its own, by generating two pieces of code: the C export, in the language of the callee, which exports the functions that the callee exports in its own language again as C functions, and the binding, in the language of the caller, which calls them. The calls go through the C ABI, which the C export and the binding hide, as go/crosscall hides the JSON-RPC messages of the calls it makes.
 //
-// The callee is a Go package, whose C export is a main package of Go to be built with `go build -buildmode=c-archive`, or a library crate of Rust, whose C export is a crate to be built with `cargo build --release`; what follows is of a Go package, and callee_rust.go has what is bound of a crate. The caller is of Rust or of Lean 4, whose binding is a .lean file of declarations with a .c file of C glue, as Lean calls C only through functions that take its own objects.
+// The callee is a Go package, whose C export is a main package of Go to be built with `go build -buildmode=c-archive`, or a library crate of Rust, whose C export is a crate to be built with `cargo build --release`; what follows is of a Go package, and callee_rust.go has what is bound of a crate. The caller is of Rust, of Go, whose binding calls the C export through cgo, or of Lean 4, whose binding is a .lean file of declarations with a .c file of C glue, as Lean calls C only through functions that take its own objects. A callee of Go has no binding of Go, as its package can be imported.
 //
 // The package is read from its source and type-checked, without being built or run: the C export has to exist when the archive is built, and reflection cannot list the functions of a package anyway.
 //
@@ -18,6 +18,7 @@ package crossbind
 import (
 	"errors"
 	"fmt"
+	"go/token"
 	"io"
 	"os"
 	"os/exec"
@@ -26,7 +27,7 @@ import (
 	"unicode"
 )
 
-// Options tells Generate what to bind and where to write it. Exactly one of GoCalleePackage, RustCalleeCrate and CalleeDescriptionInput is required, and RustBindingLink if RustBindingFile is given without CExportDir; the rest have defaults. Without any of CExportDir, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
+// Options tells Generate what to bind and where to write it. Exactly one of GoCalleePackage, RustCalleeCrate and CalleeDescriptionInput is required, and RustBindingLink if RustBindingFile is given without CExportDir, as is GoBindingLink if GoBindingFile is; the rest have defaults. Without any of CExportDir, GoBindingFile, RustBindingFile, LeanBindingFile and CalleeDescriptionOutput, Generate only reads the callee, to check that it can be.
 type Options struct {
 	// GoCalleePackage is the Go package of the callee, a pattern as go build takes it.
 	GoCalleePackage string
@@ -38,6 +39,12 @@ type Options struct {
 	CExportPrefix string
 	// CExportDir is the directory to write the C export to, which holds only what crossbind writes: for a callee of Go, main.go, a main package of its own; for one of Rust, Cargo.toml and src/lib.rs, a crate of its own, whose static library is named after the directory. None if empty.
 	CExportDir string
+	// GoBindingFile is the file to write the binding of Go to, none if empty. Not for a callee of Go, which a caller of Go imports directly.
+	GoBindingFile string
+	// GoBindingLink is the name of the static library, lib<name>.a, that the C export is built into and the binding of Go links, with -l<name>; the name of the directory of the C export by default, so required without CExportDir.
+	GoBindingLink string
+	// GoBindingPackage is the name of the Go package of the binding of Go; the name of the crate by default.
+	GoBindingPackage string
 	// RustBindingFile is the file to write the binding of Rust to, none if empty.
 	RustBindingFile string
 	// RustBindingLink is the name of the static library, lib<name>.a, that the C export is built into and the binding of Rust links, as #[link(name = ...)] takes it; the name of the directory of the C export by default, so required without CExportDir.
@@ -71,6 +78,12 @@ func Generate(opts *Options) error {
 	if opts.RustBindingFile != "" && opts.RustBindingLink == "" && opts.CExportDir == "" {
 		return errors.New("the name of the library that the binding of Rust links is required without the directory of the C export, whose name it defaults to")
 	}
+	if opts.GoBindingFile != "" && opts.GoCalleePackage != "" {
+		return errGoBindingOfGo
+	}
+	if opts.GoBindingFile != "" && opts.GoBindingLink == "" && opts.CExportDir == "" {
+		return errors.New("the name of the library that the binding of Go links is required without the directory of the C export, whose name it defaults to")
+	}
 	stderr := opts.Stderr
 	if stderr == nil {
 		stderr = os.Stderr
@@ -93,6 +106,27 @@ func Generate(opts *Options) error {
 	}
 	if err != nil {
 		return err
+	}
+	// Generated before anything is written, as it may be refused.
+	var goBindingSrc []byte
+	if opts.GoBindingFile != "" {
+		if description.Callee.Language == "go" {
+			return errGoBindingOfGo
+		}
+		goBindingPackage := opts.GoBindingPackage
+		if goBindingPackage == "" {
+			goBindingPackage = description.Callee.Name
+		}
+		if !token.IsIdentifier(goBindingPackage) || goBindingPackage == "_" {
+			return fmt.Errorf("%q cannot name the Go package of the binding of Go", goBindingPackage)
+		}
+		goBindingLink, err := linkName(opts.GoBindingLink, opts.CExportDir)
+		if err != nil {
+			return err
+		}
+		if goBindingSrc, err = generateGoBinding(description, goBindingPackage, goBindingLink); err != nil {
+			return err
+		}
 	}
 	if opts.CalleeDescriptionOutput != "" {
 		descriptionJSON, err := marshalCalleeDescription(description)
@@ -121,14 +155,15 @@ func Generate(opts *Options) error {
 			return err
 		}
 	}
+	if opts.GoBindingFile != "" {
+		if err := writeFile(opts.GoBindingFile, goBindingSrc); err != nil {
+			return err
+		}
+	}
 	if opts.RustBindingFile != "" {
-		rustBindingLink := opts.RustBindingLink
-		if rustBindingLink == "" {
-			cexportAbsDir, err := filepath.Abs(opts.CExportDir)
-			if err != nil {
-				return err
-			}
-			rustBindingLink = filepath.Base(cexportAbsDir)
+		rustBindingLink, err := linkName(opts.RustBindingLink, opts.CExportDir)
+		if err != nil {
+			return err
 		}
 		if err := writeFile(opts.RustBindingFile, generateRustBinding(description, rustBindingLink)); err != nil {
 			return err
@@ -155,6 +190,21 @@ func Generate(opts *Options) error {
 		}
 	}
 	return nil
+}
+
+// errGoBindingOfGo refuses the binding of Go for a callee of Go.
+var errGoBindingOfGo = errors.New("a callee of Go has no binding of Go: import its package instead, as a program cannot hold the Go runtime of a C export next to its own")
+
+// linkName is the name of the static library that a binding links: link, or the name of the directory of the C export, cexportDir, if it is empty.
+func linkName(link, cexportDir string) (string, error) {
+	if link != "" {
+		return link, nil
+	}
+	cexportAbsDir, err := filepath.Abs(cexportDir)
+	if err != nil {
+		return "", err
+	}
+	return filepath.Base(cexportAbsDir), nil
 }
 
 // writeCExport writes the files of the C export of the callee that description describes to the directory cexportDir: for a callee of Go, main.go, and for one of Rust, Cargo.toml and src/lib.rs, which rustfmt lays out if it is at hand.

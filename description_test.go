@@ -72,19 +72,28 @@ func TestGenerateFromCalleeDescriptionFile(t *testing.T) {
 					Stderr:          io.Discard,
 				}
 			}
+			names := []string{"fixture.rs", "Fixture.lean", "Fixture.c"}
+			if language != "go" {
+				names = append(names, "fixture.go")
+			}
 			descriptionFile := filepath.Join(dir, "fixture.json")
 			fromCallee := outputs("callee")
 			test.setCallee(&fromCallee)
 			fromCallee.CalleeDescriptionOutput = descriptionFile
+			if language != "go" {
+				fromCallee.GoBindingFile = filepath.Join(dir, "callee", "fixture.go")
+			}
 			if err := Generate(&fromCallee); err != nil {
 				t.Fatal(err)
 			}
 			fromDescription := outputs("description")
 			fromDescription.CalleeDescriptionInput = descriptionFile
+			if language != "go" {
+				fromDescription.GoBindingFile = filepath.Join(dir, "description", "fixture.go")
+			}
 			if err := Generate(&fromDescription); err != nil {
 				t.Fatal(err)
 			}
-			names := []string{"fixture.rs", "Fixture.lean", "Fixture.c"}
 			for _, name := range test.cexport {
 				names = append(names, "cexport/"+name)
 			}

@@ -12,7 +12,7 @@ Calls go through the C ABI, but neither the library nor the program sees it: the
 | Library (callee) | Programs (callers) | Status |
 |---|---|---|
 | Go | Rust, Lean 4 | Experimental |
-| Rust | Lean 4 | Experimental; [not on Windows yet](#platforms) |
+| Rust | Go, Lean 4 | Experimental; Lean 4 [not on Windows yet](#platforms) |
 | Lean 4 | — | Planned |
 
 crossbind is written in Go. It reads a library of Go with Go's own type checker. A library of Rust is read by the rustdoc of your environment, which crossbind runs, and one of Lean is to be read by Lean, with a small script that crossbind carries. See [DEVELOPMENT.md](DEVELOPMENT.md).
@@ -26,7 +26,7 @@ crossbind is written in Go. It reads a library of Go with Go's own type checker.
 
 ## Usage
 
-`crossbind` reads a Go package and generates its C export, a `main` package to be built with `go build -buildmode=c-archive`, and its binding in Rust, in Lean 4, or in both. It reads a library crate of Rust in the same way: see [A library in Rust](#a-library-in-rust).
+`crossbind` reads a Go package and generates its C export, a `main` package to be built with `go build -buildmode=c-archive`, and its binding in Rust, in Lean 4, or in both. It reads a library crate of Rust in the same way, and generates its binding in Go, in Lean 4, or in both: see [A library in Rust](#a-library-in-rust).
 
 The package is read from source and type-checked with `golang.org/x/tools/go/packages`. It is never built or run by the tool. This is required, not merely convenient: the C export has to exist before the archive can be built, and reflection cannot list a package's functions.
 
@@ -35,13 +35,16 @@ The package is read from source and type-checked with `golang.org/x/tools/go/pac
 - Go, which `crossbind` uses to load the package, and to build the C export into a static library.
 - For a library in Rust: rustup, with the toolchain `nightly-2026-12-01`, as only nightly writes the JSON of rustdoc that crossbind reads, and a stable toolchain, Rust 1.82 or later, to build the C export.
 - For a caller in Rust: Rust 1.82 or later. `rustfmt` is optional. If it is on `PATH` and runs, the binding is formatted with it. Otherwise the binding is laid out like rustfmt output, except for long lines.
+- For a caller in Go: cgo, and so a C compiler. The binding was tested with Go 1.27.
 - For a caller in Lean: Lean 4 with Lake. The binding was tested with Lean v4.36.0.
 
 ### Platforms
 
-crossbind is tested on Linux, macOS and Windows, where callers in Rust and in Lean are built against the C export of Go and run. A caller in Lean is also built against the C export of Rust and run, on Linux and macOS only.
+crossbind is tested on Linux, macOS and Windows, where callers in Rust and in Lean are built against the C export of Go and run. Callers in Go and in Lean are also built against the C export of Rust and run, the one in Lean on Linux and macOS only.
 
 **A library in Rust does not work with a caller in Lean on Windows yet.** The caller does not link: the standard library of Rust needs the system libraries `ntdll` and `synchronization`, and the linker that comes with Lean has neither.
+
+On Windows, a caller in Go of a library in Rust needs the C export to be built for the target `x86_64-pc-windows-gnu`, as with `cargo build --release --target x86_64-pc-windows-gnu`, as cgo links with MinGW gcc.
 
 On Windows, a caller of a library in Go needs more:
 
@@ -197,6 +200,9 @@ Because the library is an `input_file`, Lake links the executable again when the
 | `--callee-description-input <file>` | A callee description, as `--callee-description-output` writes it, to generate from in place of the library. |
 | `--cexport-output-dir <dir>` | Where to write the C export, in the library's language. The directory holds only what crossbind writes, as the table below lists. |
 | `--cexport-symbol-prefix <prefix>` | The prefix of the C functions. Defaults to the name of the package or the crate. Not with `--callee-description-input`, as the description has the C names already. |
+| `--go-binding-output <file>` | Where to write the binding in Go, in a directory of its own, as it is a package. Not for a library in Go, whose package can be imported. |
+| `--go-binding-link-name <name>` | The name of the static library that the binding in Go links, as `--rust-binding-link-name` is for Rust. |
+| `--go-binding-package-name <name>` | The name of the package of the binding in Go. Defaults to the name of the crate. |
 | `--rust-binding-output <file>` | Where to write the binding in Rust. |
 | `--rust-binding-link-name <name>` | The name of the static library, `lib<name>.a`, that the binding in Rust links. Defaults to the name of the C export's directory, so set it if you name the library differently when you build it, or if `--cexport-output-dir` is not given. |
 | `--lean-binding-output <file>` | Where to write the binding in Lean, a `.lean` file. Its C glue is written next to it, to the same path with the extension `.c`, unless `--lean-binding-c-output` is given. |
@@ -204,7 +210,7 @@ Because the library is an `input_file`, Lake links the executable again when the
 | `--lean-binding-namespace <namespace>` | The namespace of the binding in Lean. Defaults to the name of the package or the crate, capitalized. |
 | `--callee-description-output <file>` | Where to write the callee description, as JSON: what crossbind read of the library, which the bindings are generated from. Useful to inspect, or to keep in the repository to review changes of the library's API. |
 
-Exactly one of `--go-callee-package`, `--rust-callee-crate` and `--callee-description-input` is required. Only the outputs that are given are written. With none of `--cexport-output-dir`, `--rust-binding-output`, `--lean-binding-output` and `--callee-description-output`, crossbind only reads the library, and fails if it cannot, or warns of what it skips, which checks the library without writing anything. Missing directories of the output files are created.
+Exactly one of `--go-callee-package`, `--rust-callee-crate` and `--callee-description-input` is required. Only the outputs that are given are written. With none of `--cexport-output-dir`, `--go-binding-output`, `--rust-binding-output`, `--lean-binding-output` and `--callee-description-output`, crossbind only reads the library, and fails if it cannot, or warns of what it skips, which checks the library without writing anything. Missing directories of the output files are created.
 
 What crossbind writes to `--cexport-output-dir` depends on the library's language:
 
@@ -240,6 +246,7 @@ rustup toolchain install nightly-2026-12-01 --profile minimal
 crossbind \
   --rust-callee-crate ./counter \
   --cexport-output-dir ./cexport/counter \
+  --go-binding-output ./counterbinding/counter.go \
   --lean-binding-output ./Counter.lean
 cargo build --release --manifest-path ./cexport/counter/Cargo.toml
 ```
@@ -248,25 +255,60 @@ This builds `./cexport/counter/target/release/libcounter.a`. The C export depend
 
 The public functions at the root of the crate are bound, and its public structs, with their public fields and the public methods of their own `impl` blocks. What is in modules or re-exported with `pub use` is not bound yet.
 
-| Rust | Lean | Notes |
-|---|---|---|
-| `bool`, integer and floating-point types | `Bool`, `Int8` … `UInt64`, `Float32`, `Float` | `isize` and `usize` are 64-bit. |
-| `&str` or `String` in, `String` out | `String` | Copied. |
-| `&[u8]` or `Vec<u8>` in, `Vec<u8>` out | `ByteArray` | Copied. |
-| `&T` or `&mut T` in, `T` out, for a struct `T` | An opaque type `T` | A handle. |
-| `impl Fn`, `FnMut` or `FnOnce`, `&dyn Fn`, `&mut dyn FnMut` | `... → IO Unit` | A callback, with no results. |
-| `Result<T, E>`, with `E: Display` | An `IO` error | The message is the one of `to_string`. |
+| Rust | Go | Lean | Notes |
+|---|---|---|---|
+| `bool`, integer and floating-point types | `bool`, `int8` … `uint64`, `float32`, `float64` | `Bool`, `Int8` … `UInt64`, `Float32`, `Float` | `isize` and `usize` are 64-bit. |
+| `&str` or `String` in, `String` out | `string` | `String` | Copied. A Go string that is not UTF-8 is an error. |
+| `&[u8]` or `Vec<u8>` in, `Vec<u8>` out | `[]byte` | `ByteArray` | Copied, but for a `&[u8]` from Go, which the call borrows. |
+| `&T` or `&mut T` in, `T` out, for a struct `T` | `*T`, to be closed | An opaque type `T` | A handle. |
+| `impl Fn`, `FnMut` or `FnOnce`, `&dyn Fn`, `&mut dyn FnMut` | `func(...)` | `... → IO Unit` | A callback, with no results. |
+| `Result<T, E>`, with `E: Display` | A last result of type `error` | An `IO` error | The message is the one of `to_string`. |
 
 - A tuple is several results.
-- A panic of any function is returned as an error. It needs `panic = "unwind"`, the default.
+- A panic of any function is returned as an error, so every function in Go has a last result of type `error`, other than the getters of the fields. It needs `panic = "unwind"`, the default.
 - A value that a call uses already, as when a callback calls back with the same handle, cannot be borrowed again in conflict: the call returns an error. The getter of a field has no error to return, and aborts.
 - Not supported yet: methods that take `self`, functions of a type without `self`, results that borrow, generics, traits, enums, `Option` and `async`.
 
+#### Go
+
+The binding is a package, which the program in Go uses as any other. Names become those of Go, as `new_counter` becomes `NewCounter`:
+
+```go
+c, err := counter.NewCounter("apples")
+if err != nil {
+	log.Fatal(err)
+}
+defer c.Close()
+if _, err := c.Add(3); err != nil {
+	log.Fatal(err)
+}
+fmt.Println(c.Total()) // 3
+_, err = c.Add(-1)
+fmt.Println(err) // negative
+err = c.Each(2, func(i int64, name string) { fmt.Printf("%d: %s\n", i, name) })
+```
+
+The binding names the library and the system libraries that Rust needs, but not the directory of the library. Give it in another file of the package, `./counterbinding/link.go` here, whose path is relative to it:
+
+```go
+package counter
+
+// #cgo LDFLAGS: -L${SRCDIR}/../cexport/counter/target/release
+import "C"
+```
+
+- A handle is released with `Close`, not by the garbage collector. Using a closed handle panics, and so does closing one in a callback of a call that uses it.
+- A handle is to be used by one goroutine at a time. If the value is bound to its thread, which Rust calls not `Send`, the goroutine is to call `runtime.LockOSThread` before it makes the value.
+- If a callback panics, it is not called again, and the call panics with the same value once the Rust function returns. A callback must not call `runtime.Goexit`, as `t.FailNow` of `testing` does.
+- Where two names become the same in Go, one gets an underscore after it, such as `Total_` for the getter of a field next to a method `total`, or `Close_` for a method `close`.
+- `go build` does not notice that the library has changed. After building the C export again, build the program with `go build -a`, or remove the old program first.
+- A program can link at most one library built from a C export of Rust, as each carries the standard library of Rust.
+
 ### Safety and threads
 
-- Handle types are neither `Send` nor `Sync`, because nothing tells the tool that the Go value behind them is safe to share. Wrap them yourself if you know that it is.
+- In Rust, handle types are neither `Send` nor `Sync`, because nothing tells the tool that the Go value behind them is safe to share. Wrap them yourself if you know that it is.
 - A panic in a function that does not return an error is not recovered, and aborts the program, as an unrecovered panic in Go does.
-- Only one Go runtime can live in a process. A program can therefore link at most one archive built by `go build -buildmode=c-archive`, and a Go program cannot be the caller. Binding several packages into one C export is not supported yet.
+- Only one Go runtime can live in a process. A program can therefore link at most one archive built by `go build -buildmode=c-archive`, and a Go program cannot be the caller of a library in Go. Binding several packages into one C export is not supported yet.
 
 ### How it works
 
@@ -274,7 +316,9 @@ Each Go function becomes a C function named `<prefix>_<Function>`, and each meth
 
 - **Strings and bytes** cross as a pointer and a length, so a NUL in the middle survives. Results are allocated with `C.malloc` and released by the binding with `<prefix>_free`.
 - **Struct values** stay in Go. They cross as `runtime/cgo.Handle`, an integer that the binding releases with `<prefix>_<Type>_free`.
-- **Callbacks** cross as a C function pointer plus a pointer to the closure's data. The binding in Rust generates the C function as a trampoline, generic over the closure type. In Lean, the C glue has a trampoline for each callback parameter, which applies the Lean closure.
+- **Callbacks** cross as a C function pointer plus a pointer to the closure's data. The binding in Rust generates the C function as a trampoline, generic over the closure type. In Lean, the C glue has a trampoline for each callback parameter, which applies the Lean closure. In Go, the binding exports one for each with `//export`, and the pointer is a `runtime/cgo.Handle` of the Go closure.
+
+A library in Rust is exported in the same way, with a value behind a handle in a `Box<RefCell<T>>`, and an error message from every function but the getters.
 
 The binding in Lean declares each function as an `@[extern]` `opaque`, implemented by the C glue. The C glue calls the C export, and converts between Lean objects and C values. A handle is a Lean external object, whose finalizer releases the handle.
 
